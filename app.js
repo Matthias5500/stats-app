@@ -24,7 +24,7 @@ applyTheme();
 // localhost only: ?api=http://localhost:8791 points the app at tools/mock-github.py (tests never touch the real repo)
 const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('api')) || 'https://api.github.com';
 const H = 3600e3;
-const APP_V = 'v2.9'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.10'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -123,7 +123,7 @@ function studyTime(timeFiles, tagsText) {
   return out;
 }
 
-const LOG_V = 3; // bump when dayLog() returns new fields → every cached day log gets parsed again once
+const LOG_V = 4; // bump when dayLog() returns new fields → every cached day log gets parsed again once
 function dayLog(text) {
   const life = (text.split('## Life')[1] || '').split('\n## ')[0];
   const r = { floss: false, gym: false, run: false, asleep: null };
@@ -139,9 +139,10 @@ function dayLog(text) {
       if (u.length) r.asleep = u[u.length - 1][1].padStart(5, '0');
     }
   }
-  // streak (same rule as the daily update): "Streak: earned|frozen|not earned" in ## Study; no such line → earned if ## Study isn't empty
+  // streak (same rule as the daily update): only "Streak: earned" counts, "frozen" keeps it alive, any other mark ("not earned", "not yet", "pending") = no;
+  // no Streak: line at all → earned if ## Study isn't empty (decisions 2026-12-07 · app streak: "not yet"/"pending" used to fall through to earned)
   const study = (text.split('## Study')[1] || '').split('\n## ')[0];
-  const marks = [...study.matchAll(/Streak:\W*(earned|frozen|not earned)/gi)].map((m) => m[1].toLowerCase());
+  const marks = [...study.matchAll(/Streak:\W*([a-z]*)/gi)].map((m) => { const w = m[1].toLowerCase(); return w === 'earned' || w === 'frozen' ? w : 'no'; });
   r.streak = marks.includes('earned') ? 'earned' : marks.includes('frozen') ? 'frozen' : marks.length ? 'no' : study.trim() ? 'earned' : 'no';
   // top-level ## Study bullets (what he did), shown when he taps that day's study bar
   r.studyItems = study.split('\n').filter((l) => /^- /.test(l) && !/^-\s*Streak:/i.test(l)).slice(0, 12).map((l) => { const t = strip(l.slice(2)); return t.length > 220 ? t.slice(0, 220) + '…' : t; });

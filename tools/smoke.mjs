@@ -32,6 +32,10 @@ const check = async (where) => {
 };
 const status = await ev(`document.querySelector('#status')?.innerText || ''`);
 if (/error|fail|401|403|404/i.test(status)) fails.push('status line: ' + status.slice(0, 120));
+// app streak = update streak (decisions 2026-12-07 · app streak): the update's headline "Streak N" counts days ending yesterday (+ today once earned),
+// so the app's number must equal N, or N + 1 when today got earned after the update ran. Only checked when update.json is today's.
+const st = await ev(`(() => { const u = DATA?.update, m = /Streak\\W*(\\d+)|(\\d+)-day streak/i.exec(u?.headline || ''); if (!m || u.date !== DATA.today) return null; const s = streakInfo(DATA.days, DATA.today); return { upd: +(m[1] ?? m[2]), app: s.cur, today: s.today }; })()`);
+if (st && st.app !== st.upd && !(st.today && st.app === st.upd + 1)) fails.push(`streak: app shows ${st.app}, today's update says ${st.upd}`);
 for (const tab of ['today', 'stats', 'study', 'notes', 'home']) {
   await ev(`document.querySelector('[data-tab="${tab}"]')?.click(); true`); await sleep(900);
   await check(tab); await shot(tab);
