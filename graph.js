@@ -8,8 +8,8 @@
 (() => {
   const GV = 2; // parsed-node cache version: bump when parseNode() changes (2 = Basisfakten)
   const LOOKS = [
-    ['web', 'Web', 'Spider web: every statement is a tiny dot, branches grow out from an empty middle, no topic boxes.'],
-    ['float', 'Float', 'Floating clusters: concepts drift together by topic, faint boxes show the topics.'],
+    ['web', 'Web', 'Obsidian-style: gravity pulls everything together, dots push apart, lines act like springs. Drag a dot and the rest follows.'],
+    ['float', 'Float', 'Floating clusters: concepts drift together by topic, faint boxes show the topics. Drag a dot and the rest follows.'],
     ['rings', 'Rings', 'Tidy rings per course: course in the middle, then topics, concepts, statements on the outside.'],
     ['tree', 'Tree', 'Bottom-up tree: basics at the bottom, what builds on them above; loose concepts in the bottom row.'],
   ];
@@ -169,45 +169,46 @@
       for (const a of b.anchors) { a.x += dx; a.y += dy; }
     });
   }
-  const sim = (dots, links, forces, ticks) => {
+  // live = keep the simulation (stopped) so the view can tick it on drag; else drop the velocities
+  const sim = (dots, links, forces, ticks, live) => {
+    for (const d of dots) { d.vx = d.vy = 0; d.fx = d.fy = null; }
     const s = d3.forceSimulation(dots).force('link', d3.forceLink(links).distance((l) => l.d).strength((l) => l.s)).stop();
     for (const [k, f] of Object.entries(forces)) s.force(k, f);
     for (let i = 0; i < ticks; i++) s.tick();
+    if (live) return s;
     for (const d of dots) { delete d.vx; delete d.vy; delete d.index; }
+    return null;
   };
   const twigLinks = (g, d, s) => g.stmts.map((x) => ({ source: x, target: x.parent, d, s }));
   const chainLinks = (g, d, s) => g.chains.flatMap((ch) => ch.from.filter((f) => f !== ch.to).map((f) => ({ source: f, target: ch.to, d, s })));
   const ringStmts = (n, r, a0 = 0, spread = 2 * Math.PI) => n.stmts.forEach((s, i) => { const a = a0 + (spread === 2 * Math.PI ? (spread * i) / n.stmts.length : n.stmts.length === 1 ? spread / 2 : (spread * i) / (n.stmts.length - 1)); s.x = n.x + Math.cos(a) * r; s.y = n.y + Math.sin(a) * r; });
 
-  // web: topics = branches around an empty middle (courses = arcs of the circle), each branch grows outward
+  // web (2026-12-08, his ask: "gravity back like Obsidian", no more empty middle): plain physics like Obsidian's graph.
+  // Gravity pulls every dot to the centre, dots repel each other, lines are springs; a weak pull keeps a topic's concepts neighbours.
+  // Seed = topics fanned around a small circle (untangled start); the screen shape only changes how strong gravity is per axis.
+  const courseAnchors = (g) => g.courses.map((c) => { const ns = g.concepts.filter((n) => n.course === c); return { level: 'course', key: c, text: c, ...centroid(ns), n: ns.length }; });
   function layWeb(g, aspect) {
-    const branches = g.courses.flatMap((c) => topicsOf(g, c).map((t) => ({ ...t, course: c })));
-    const w = (t) => 1 + Math.sqrt(t.nodes.length + 0.4 * t.nodes.reduce((a, n) => a + n.stmts.length, 0));
-    const gapW = 1.4, total = branches.reduce((a, t) => a + w(t), 0) + gapW * g.courses.length;
-    const R0 = Math.max(140, (total * 30) / (2 * Math.PI));
-    let cur = -Math.PI / 2, last = null;
-    const target = new Map();
-    for (const t of branches) {
-      if (t.course !== last) { cur += ((gapW / total) * 2 * Math.PI) / (last == null ? 2 : 1); last = t.course; }
-      const share = (w(t) / total) * 2 * Math.PI, mid = cur + share / 2; cur += share;
-      // a branch: basics near the middle, then outward; every second concept steps a little sideways (twigs off the branch)
-      t.nodes.sort((a, b) => a.depth - b.depth || b.stmts.length - a.stmts.length || byTitle(a, b)).forEach((n, j) => {
-        const r = R0 + 20 + j * 38, side = j ? (j % 2 ? 1 : -1) * (0.35 + 0.3 * hash(n.id)) : 0, a = mid + side * Math.min(share * 0.42, 60 / r);
-        n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; target.set(n, { x: n.x, y: n.y });
-        ringStmts(n, 22, a - Math.PI / 2, Math.PI);
+    const branches = g.courses.flatMap((c) => topicsOf(g, c));
+    branches.forEach((t, i) => {
+      const a = (2 * Math.PI * i) / Math.max(1, branches.length);
+      t.nodes.sort((x, y) => x.depth - y.depth || byTitle(x, y)).forEach((n, j) => {
+        const r = 40 + j * 14 + hash(n.id) * 20, b = a + (hash(n.id + '#') - 0.5) * 0.5;
+        n.x = Math.cos(b) * r; n.y = Math.sin(b) * r; ringStmts(n, 14, b - Math.PI / 2, Math.PI);
       });
-    }
-    sim(g.dots, [...twigLinks(g, 22, 0.7), ...g.edges.map((e) => ({ source: e.a, target: e.b, d: 60, s: 0.015 })), ...chainLinks(g, 26, 0.1)], {
-      charge: d3.forceManyBody().strength((d) => (d.kind === 'c' ? -30 : -12)).distanceMax(70),
-      collide: d3.forceCollide((d) => (d.kind === 'c' ? 8 : 5)),
-      anchor: (alpha) => { for (const [n, p] of target) { n.vx += (p.x - n.x) * 0.3 * alpha; n.vy += (p.y - n.y) * 0.3 * alpha; } },
-      hole: (alpha) => { for (const d of g.dots) { const r = Math.hypot(d.x, d.y) || 1; if (r < R0) { d.vx += (d.x / r) * (R0 - r) * 0.3 * alpha; d.vy += (d.y / r) * (R0 - r) * 0.3 * alpha; } } },
-    }, 300);
-    const courseA = g.courses.map((c) => { const ns = g.concepts.filter((n) => n.course === c), p = centroid(ns), r = Math.hypot(p.x, p.y) || 1; return { level: 'course', key: c, text: c, x: (p.x / r) * R0 * 0.55, y: (p.y / r) * R0 * 0.55, n: ns.length }; });
-    // stretch the circle into an ellipse that matches the screen (wide desktop / tall phone), so less of the screen stays black
-    const st = Math.sqrt(clamp(aspect, 0.55, 2.4));
-    for (const d of [...g.dots, ...courseA]) { d.x *= st; d.y /= st; }
-    return { anchors: courseA, topics: false };
+    });
+    const topicPull = (alpha) => {
+      const m = new Map(); for (const n of g.concepts) { const q = m.get(n.gk) || { x: 0, y: 0, k: 0 }; q.x += n.x; q.y += n.y; q.k++; m.set(n.gk, q); }
+      for (const n of g.concepts) { if (n.fx != null) continue; const q = m.get(n.gk); n.vx += (q.x / q.k - n.x) * 0.06 * alpha; n.vy += (q.y / q.k - n.y) * 0.06 * alpha; }
+    };
+    const st = Math.sqrt(clamp(aspect, 0.55, 2.4)), grav = 0.05;
+    const s = sim(g.dots, [...twigLinks(g, 18, 0.7), ...g.edges.map((e) => ({ source: e.a, target: e.b, d: 46, s: 0.25 })), ...chainLinks(g, 30, 0.15)], {
+      charge: d3.forceManyBody().strength((d) => (d.kind === 'c' ? -55 : -10)).distanceMax(260),
+      collide: d3.forceCollide((d) => (d.kind === 'c' ? 7 : 4)),
+      gx: d3.forceX(0).strength((d) => grav / st * (d.kind === 'c' ? 1 : 0.4)), // wide screen: weaker sideways pull → wider blob
+      gy: d3.forceY(0).strength((d) => grav * st * (d.kind === 'c' ? 1 : 0.4)),
+      topicPull,
+    }, 320, true);
+    return { anchors: courseAnchors(g), reanchor: () => courseAnchors(g), topics: false, sim: s };
   }
 
   // float: today's floating layout, tuned (courses closer, topic pull stronger, statements as twigs)
@@ -217,16 +218,19 @@
     for (const n of g.concepts) { const c = cc[n.ci], a = hash(n.id) * 2 * Math.PI, r = 20 + hash(n.id + '#') * 70; n.x = c.x + Math.cos(a) * r; n.y = c.y + Math.sin(a) * r; ringStmts(n, 16); }
     const cluster = (alpha) => {
       const m = new Map(); for (const n of g.concepts) { const q = m.get(n.gk) || { x: 0, y: 0, k: 0 }; q.x += n.x; q.y += n.y; q.k++; m.set(n.gk, q); }
-      for (const n of g.concepts) { const q = m.get(n.gk), c = cc[n.ci]; n.vx += (q.x / q.k - n.x) * 0.2 * alpha + (c.x - n.x) * 0.04 * alpha; n.vy += (q.y / q.k - n.y) * 0.2 * alpha + (c.y - n.y) * 0.04 * alpha; }
+      for (const n of g.concepts) { if (n.fx != null) continue; const q = m.get(n.gk), c = cc[n.ci]; n.vx += (q.x / q.k - n.x) * 0.2 * alpha + (c.x - n.x) * 0.04 * alpha; n.vy += (q.y / q.k - n.y) * 0.2 * alpha + (c.y - n.y) * 0.04 * alpha; }
     };
-    sim(g.dots, [...twigLinks(g, 16, 0.8), ...g.edges.map((e) => ({ source: e.a, target: e.b, d: 56, s: 0.3 })), ...chainLinks(g, 24, 0.2)], {
+    const s = sim(g.dots, [...twigLinks(g, 16, 0.8), ...g.edges.map((e) => ({ source: e.a, target: e.b, d: 56, s: 0.3 })), ...chainLinks(g, 24, 0.2)], {
       charge: d3.forceManyBody().strength((d) => (d.kind === 'c' ? -60 : -9)).distanceMax(200),
       collide: d3.forceCollide((d) => (d.kind === 'c' ? 10 : 4.6)), cluster,
-    }, 320);
-    const anchors = [];
-    for (const c of g.courses) { const ns = g.dots.filter((d) => d.course === c); const p = centroid(ns); anchors.push({ level: 'course', key: c, text: c, ...p, n: ns.length }); }
-    for (const c of g.courses) for (const t of topicsOf(g, c)) { const p = centroid(t.nodes); anchors.push({ level: 'topic', key: t.key, text: t.name, x: p.x, y: Math.min(...t.nodes.map((n) => n.y)) - 18, n: t.nodes.length }); }
-    return { anchors, topics: true, hulls: true };
+    }, 320, true);
+    const anch = () => {
+      const anchors = [];
+      for (const c of g.courses) { const ns = g.dots.filter((d) => d.course === c); const p = centroid(ns); anchors.push({ level: 'course', key: c, text: c, ...p, n: ns.length }); }
+      for (const c of g.courses) for (const t of topicsOf(g, c)) { const p = centroid(t.nodes); anchors.push({ level: 'topic', key: t.key, text: t.name, x: p.x, y: Math.min(...t.nodes.map((n) => n.y)) - 18, n: t.nodes.length }); }
+      return anchors;
+    };
+    return { anchors: anch(), reanchor: anch, topics: true, hulls: true, sim: s };
   }
 
   // rings: per course a tidy radial tree: course (middle) → topics (ring 1) → concepts (ring 2) → statements (ring 3)
@@ -295,6 +299,7 @@
   }
   function layout(g, look, aspect) {
     const L = { web: layWeb, float: layFloat, rings: layRings, tree: layTree }[look] || layWeb;
+    for (const d of g.dots) d.fx = d.fy = null;
     const res = L(g, aspect);
     // float + tree: widen (or heighten) a picture that is much narrower than the screen, up to 1.6× (rings stay round)
     if (look === 'float' || look === 'tree') {
@@ -390,6 +395,17 @@
     new ResizeObserver(resize).observe(stage);
     requestAnimationFrame(resize); V.resize = resize;
 
+    // live physics (web + float): drag a dot → it follows the finger, the rest springs after it (Obsidian feel)
+    let running = false, dragging = null;
+    const step = () => {
+      const s = V.L?.sim;
+      if (!s || (!dragging && s.alpha() < s.alphaMin())) { running = false; return; }
+      s.tick(); if (V.L.reanchor) V.L.anchors = V.L.reanchor();
+      V.dirty = false; draw(); requestAnimationFrame(step);
+    };
+    const kick = () => { if (!running) { running = true; requestAnimationFrame(step); } };
+    const release = () => { if (!dragging) return; dragging.fx = dragging.fy = null; V.L.sim?.alphaTarget(0); dragging = null; kick(); };
+
     const toWorld = (sx, sy) => [(sx - V.cam.x) / V.cam.k, (sy - V.cam.y) / V.cam.k];
     const kMax = () => Math.max(V.cam.kFit * 12, levelKs().slice(-1)[0] * 5);
     const zoomAt = (sx, sy, f) => {
@@ -415,7 +431,7 @@
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (ptr.size === 1) gesture = { kind: 'press', x: e.offsetX, y: e.offsetY, hit: pick(e.offsetX, e.offsetY), cam: { ...V.cam } };
-      else if (ptr.size === 2) { const [a, b] = [...ptr.values()]; gesture = { kind: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; }
+      else if (ptr.size === 2) { release(); const [a, b] = [...ptr.values()]; gesture = { kind: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; }
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!ptr.has(e.pointerId)) { const hit = pick(e.offsetX, e.offsetY), h = hit ? hit.id : null; canvas.style.cursor = hit ? 'pointer' : 'grab'; if (h !== V.hover) { V.hover = h; mark(); } return; }
@@ -427,18 +443,23 @@
         Object.assign(gesture, { d, mx, my }); return;
       }
       const dx = e.offsetX - gesture.x, dy = e.offsetY - gesture.y;
-      if (gesture.kind === 'press' && Math.hypot(dx, dy) > 5) gesture.kind = 'pan';
+      if (gesture.kind === 'press' && Math.hypot(dx, dy) > 5) {
+        if (gesture.hit && V.L.sim) { gesture.kind = 'drag'; dragging = gesture.hit; V.L.sim.alphaTarget(0.25).alpha(Math.max(V.L.sim.alpha(), 0.25)); kick(); }
+        else gesture.kind = 'pan';
+      }
+      if (gesture.kind === 'drag') { if (dragging) { const [wx, wy] = toWorld(e.offsetX, e.offsetY); dragging.fx = wx; dragging.fy = wy; } return; }
       if (gesture.kind === 'pan') { V.cam.x = gesture.cam.x + dx; V.cam.y = gesture.cam.y + dy; mark(); }
     });
     const up = (e) => {
       ptr.delete(e.pointerId);
+      if (gesture?.kind === 'drag') release();
       if (gesture?.kind === 'press' && ptr.size === 0) {
         const hit = gesture.hit;
         V.sel = hit ? conceptOf(hit).id : null; mark();
         if (hit) hit.kind === 's' ? claimSheet(V, hit.parent, hit) : nodeSheet(V, hit);
       }
       if (ptr.size === 0) gesture = null;
-      else if (ptr.size === 1) { const [p] = [...ptr.values()]; gesture = { kind: 'pan', x: p[0], y: p[1], cam: { ...V.cam } }; }
+      else if (ptr.size === 1 && gesture?.kind !== 'drag') { const [p] = [...ptr.values()]; gesture = { kind: 'pan', x: p[0], y: p[1], cam: { ...V.cam } }; }
     };
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('pointerleave', () => { if (V.hover) { V.hover = null; mark(); } });
