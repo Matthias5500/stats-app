@@ -365,6 +365,7 @@
       <div class="g-bar">
         <input class="g-search" type="search" placeholder="Search concepts + statements" autocomplete="off" spellcheck="false">
         <button class="icon-btn" data-g="fit" aria-label="Fit graph">⌖</button>
+        <button class="icon-btn" data-g="full" aria-label="Fullscreen">⛶</button>
         <button class="icon-btn" data-g="set" aria-label="Graph settings">⚙</button>
       </div>
       <div class="g-chips"></div>
@@ -390,6 +391,22 @@
     root.querySelector('.g-search').addEventListener('input', (e) => { V.q = norm(e.target.value.trim()); mark(); });
     root.querySelector('[data-g=fit]').addEventListener('click', () => { fit(); mark(); });
     root.querySelector('[data-g=set]').addEventListener('click', () => settingsSheet(V));
+    // fullscreen (8.12, his ask): the graph covers the whole screen (CSS overlay, works on every phone) and, where the
+    // browser allows it (desktop, Android), also real fullscreen without browser bars. ⛶ / ✕ / Esc / back gesture exits.
+    const fullBtn = root.querySelector('[data-g=full]');
+    const setFull = (on) => {
+      root.classList.toggle('g-full', on); document.body.classList.toggle('g-full-on', on);
+      fullBtn.textContent = on ? '✕' : '⛶'; fullBtn.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (on && !fsEl) { const de = document.documentElement, rq = de.requestFullscreen || de.webkitRequestFullscreen; if (rq) Promise.resolve(rq.call(de)).catch(() => null); }
+      if (!on && fsEl) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) Promise.resolve(ex.call(document)).catch(() => null); }
+      requestAnimationFrame(() => { resize(); fit(); mark(); });
+    };
+    fullBtn.addEventListener('click', () => setFull(!root.classList.contains('g-full')));
+    const fsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && root.classList.contains('g-full')) setFull(false); };
+    document.addEventListener('fullscreenchange', fsChange); document.addEventListener('webkitfullscreenchange', fsChange);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root.classList.contains('g-full')) setFull(false); });
+    V.setFull = setFull;
     root.querySelector('.g-looks').addEventListener('click', (e) => {
       const b = e.target.closest('[data-look]'); if (!b) return;
       saveGs({ look: b.dataset.look }); root.querySelectorAll('[data-look]').forEach((x) => x.classList.toggle('on', x === b)); lookTxt(); relayout(); fit(); mark();

@@ -165,3 +165,12 @@ body.graph-on #graph { flex: 1; min-height: 0; }
 .ag-row[open] .ag-sum { white-space: normal; }
 .ag-row small { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ag-row p { margin: 0 0 8px 26px; overflow-wrap: anywhere; }
+
+/* graph fullscreen (8.12): the graph section covers the screen; look text + course chips hidden to give the graph the room */
+#graph.g-full { position: fixed; inset: 0; z-index: 4; /* above header + nav, below the node sheet (5) */ height: auto; margin: 0; background: var(--bg);
+  padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  grid-template-rows: auto auto 1fr; }
+#graph.g-full .g-look-txt, #graph.g-full .g-chips { display: none; }
+#graph.g-full .g-stage { min-height: 0; }
+body.g-full-on { overflow: hidden; }
+body.g-full-on .nav, body.g-full-on nav { visibility: hidden; }
