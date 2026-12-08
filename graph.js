@@ -8,12 +8,12 @@
 (() => {
   const GV = 2; // parsed-node cache version: bump when parseNode() changes (2 = Basisfakten)
   const LOOKS = [
-    ['web', 'Web', 'Obsidian-style: gravity pulls everything together, dots push apart, lines act like springs. Drag a dot and the rest follows.'],
+    ['web', 'Web', 'Obsidian-style bubbles: each course has its own gravity, courses only touch where a link connects them. Drag a dot and the rest follows.'],
     ['float', 'Float', 'Floating clusters: concepts drift together by topic, faint boxes show the topics. Drag a dot and the rest follows.'],
     ['rings', 'Rings', 'Tidy rings per course: course in the middle, then topics, concepts, statements on the outside.'],
     ['tree', 'Tree', 'Bottom-up tree: basics at the bottom, what builds on them above; loose concepts in the bottom row.'],
   ];
-  const DEF = { look: 'web', dotSize: 1, lineWidth: 1, labelSize: 1, timing: 1, glow: true };
+  const DEF = { look: 'web', dotSize: 1, lineWidth: 1, labelSize: 1, timing: 1, glow: true, glowStr: 2 };
   const gs = () => ({ ...DEF, ...LS.get('graphSettings2', {}) });
   const saveGs = (p) => LS.set('graphSettings2', { ...LS.get('graphSettings2', {}), ...p });
 
@@ -183,30 +183,59 @@
   const chainLinks = (g, d, s) => g.chains.flatMap((ch) => ch.from.filter((f) => f !== ch.to).map((f) => ({ source: f, target: ch.to, d, s })));
   const ringStmts = (n, r, a0 = 0, spread = 2 * Math.PI) => n.stmts.forEach((s, i) => { const a = a0 + (spread === 2 * Math.PI ? (spread * i) / n.stmts.length : n.stmts.length === 1 ? spread / 2 : (spread * i) / (n.stmts.length - 1)); s.x = n.x + Math.cos(a) * r; s.y = n.y + Math.sin(a) * r; });
 
-  // web (2026-12-08, his ask: "gravity back like Obsidian", no more empty middle): plain physics like Obsidian's graph.
-  // Gravity pulls every dot to the centre, dots repel each other, lines are springs; a weak pull keeps a topic's concepts neighbours.
-  // Seed = topics fanned around a small circle (untangled start); the screen shape only changes how strong gravity is per axis.
+  // web (2026-12-08, his asks: "gravity back like Obsidian" + "distinct bubbles of courses"): live physics, one bubble per course.
+  // Step 1: one invisible dot per course (size ~ its dots) finds its spot: courses repel, cross-course links (Braucht/Ketten
+  //         between two courses) are springs, a weak pull to the middle keeps the bubbles together on screen.
+  // Step 2: every dot falls toward its own course's spot (its gravity well); dots repel; lines are springs; a weak topic pull
+  //         keeps a topic's concepts neighbours; dots of other courses get pushed out of a bubble they wander into.
+  //         Courses only sit close or overlap when a real link pulls them (no guessing "similar" from words, his call 8.12).
   const courseAnchors = (g) => g.courses.map((c) => { const ns = g.concepts.filter((n) => n.course === c); return { level: 'course', key: c, text: c, ...centroid(ns), n: ns.length }; });
   function layWeb(g, aspect) {
-    const branches = g.courses.flatMap((c) => topicsOf(g, c));
-    branches.forEach((t, i) => {
-      const a = (2 * Math.PI * i) / Math.max(1, branches.length);
-      t.nodes.sort((x, y) => x.depth - y.depth || byTitle(x, y)).forEach((n, j) => {
-        const r = 40 + j * 14 + hash(n.id) * 20, b = a + (hash(n.id + '#') - 0.5) * 0.5;
-        n.x = Math.cos(b) * r; n.y = Math.sin(b) * r; ringStmts(n, 14, b - Math.PI / 2, Math.PI);
+    const st = Math.sqrt(clamp(aspect, 0.55, 2.4));
+    const size = new Map(g.courses.map((c) => [c, g.dots.filter((d) => d.course === c).length]));
+    const R = (c) => 13 * Math.sqrt(size.get(c)) + 20; // bubble radius estimate (world units)
+    const wells = g.courses.map((c, i) => { const a = (2 * Math.PI * i) / g.courses.length; return { key: c, r: R(c), x: Math.cos(a) * 200, y: Math.sin(a) * 200 }; });
+    const wById = new Map(wells.map((w) => [w.key, w]));
+    const cross = new Map();
+    for (const e of g.edges) if (e.a.course !== e.b.course) { const k = [e.a.course, e.b.course].sort().join('\u0000'); cross.set(k, (cross.get(k) || 0) + 1); }
+    for (const ch of g.chains) for (const f of ch.from) if (f.course !== ch.to.course) { const k = [f.course, ch.to.course].sort().join('\u0000'); cross.set(k, (cross.get(k) || 0) + 1); }
+    const wLinks = [...cross].map(([k, n]) => { const [a, b] = k.split('\u0000'); const A = wById.get(a), B = wById.get(b); return { source: A, target: B, d: (A.r + B.r) * clamp(1 - 0.12 * n, 0.45, 0.95), s: 0.3 }; });
+    const ws = d3.forceSimulation(wells).stop()
+      .force('link', d3.forceLink(wLinks).distance((l) => l.d).strength((l) => l.s))
+      .force('charge', d3.forceManyBody().strength((w) => -w.r * 8))
+      .force('collide', d3.forceCollide((w) => w.r + 24).strength(0.9))
+      .force('gx', d3.forceX(0).strength(0.05 / st ** 2)).force('gy', d3.forceY(0).strength(0.05 * st ** 2)); // wide screen → bubbles spread sideways
+    for (let i = 0; i < 400; i++) ws.tick();
+    // seed: each course's topics fanned around its well
+    for (const c of g.courses) {
+      const w = wById.get(c), ts = topicsOf(g, c);
+      ts.forEach((t, i) => {
+        const a = (2 * Math.PI * i) / Math.max(1, ts.length);
+        t.nodes.sort((x, y) => x.depth - y.depth || byTitle(x, y)).forEach((n, j) => {
+          const r = 10 + j * 9 + hash(n.id) * 12, b = a + (hash(n.id + '#') - 0.5) * 0.6;
+          n.x = w.x + Math.cos(b) * r; n.y = w.y + Math.sin(b) * r; ringStmts(n, 12, b - Math.PI / 2, Math.PI);
+        });
       });
-    });
+    }
     const topicPull = (alpha) => {
       const m = new Map(); for (const n of g.concepts) { const q = m.get(n.gk) || { x: 0, y: 0, k: 0 }; q.x += n.x; q.y += n.y; q.k++; m.set(n.gk, q); }
       for (const n of g.concepts) { if (n.fx != null) continue; const q = m.get(n.gk); n.vx += (q.x / q.k - n.x) * 0.06 * alpha; n.vy += (q.y / q.k - n.y) * 0.06 * alpha; }
     };
-    const st = Math.sqrt(clamp(aspect, 0.55, 2.4)), grav = 0.05;
-    const s = sim(g.dots, [...twigLinks(g, 18, 0.7), ...g.edges.map((e) => ({ source: e.a, target: e.b, d: 46, s: 0.25 })), ...chainLinks(g, 30, 0.15)], {
-      charge: d3.forceManyBody().strength((d) => (d.kind === 'c' ? -55 : -10)).distanceMax(260),
+    // gravity well per course: concepts pulled to their course's spot (statements follow their concept by spring, plus a little pull)
+    const well = (alpha) => { for (const d of g.dots) { if (d.fx != null) continue; const w = wById.get(d.course), k = (d.kind === 'c' ? 0.07 : 0.025) * alpha; d.vx += (w.x - d.x) * k; d.vy += (w.y - d.y) * k; } };
+    // keep bubbles apart: a dot inside another course's bubble (live centre + radius) is pushed out of it
+    const apart = (alpha) => {
+      const bub = g.courses.map((c) => { const ds = g.dots.filter((d) => d.course === c), p = centroid(ds); let r2 = 0; for (const d of ds) r2 += (d.x - p.x) ** 2 + (d.y - p.y) ** 2; return { c, ...p, r: Math.sqrt(r2 / ds.length) * 1.35 + 14 }; });
+      for (const d of g.dots) for (const b of bub) {
+        if (b.c === d.course || d.fx != null) continue;
+        const dx = d.x - b.x, dy = d.y - b.y, r = Math.hypot(dx, dy) || 1;
+        if (r < b.r) { const f = (b.r - r) * 0.5 * alpha; d.vx += (dx / r) * f; d.vy += (dy / r) * f; }
+      }
+    };
+    const s = sim(g.dots, [...twigLinks(g, 16, 0.7), ...g.edges.map((e) => ({ source: e.a, target: e.b, d: e.a.course === e.b.course ? 40 : 90, s: e.a.course === e.b.course ? 0.25 : 0.08 })), ...chainLinks(g, 28, 0.15)], {
+      charge: d3.forceManyBody().strength((d) => (d.kind === 'c' ? -45 : -8)).distanceMax(160),
       collide: d3.forceCollide((d) => (d.kind === 'c' ? 7 : 4)),
-      gx: d3.forceX(0).strength((d) => grav / st * (d.kind === 'c' ? 1 : 0.4)), // wide screen: weaker sideways pull → wider blob
-      gy: d3.forceY(0).strength((d) => grav * st * (d.kind === 'c' ? 1 : 0.4)),
-      topicPull,
+      well, apart, topicPull,
     }, 320, true);
     return { anchors: courseAnchors(g), reanchor: () => courseAnchors(g), topics: false, sim: s };
   }
@@ -342,8 +371,13 @@
       <div class="g-stage"><canvas></canvas><div class="g-legend"><span class="bad">●</span> gap <span class="warn">●</span> learned <span class="good">●</span> solid <span class="muted">●</span> open</div><div class="g-level"></div></div>`;
     const canvas = root.querySelector('canvas'), stage = root.querySelector('.g-stage'), ctx = canvas.getContext('2d');
     const V = { g, L: null, cam: null, w: 0, h: 0, dpr: 1, dirty: false, hover: null, sel: null, q: '', dim: new Set(LS.get('graphDim', [])), colors: {}, last: null };
-    const css = () => { const st = getComputedStyle(document.documentElement); for (const k of ['bg', 'fg', 'muted', 'line', 'accent', 'good', 'warn', 'bad']) V.colors[k] = st.getPropertyValue('--' + k).trim(); V.glass = document.documentElement.dataset.theme === 'glass'; };
+    const css = () => { const st = getComputedStyle(document.documentElement); for (const k of ['bg', 'fg', 'muted', 'line', 'accent', 'good', 'warn', 'bad']) V.colors[k] = st.getPropertyValue('--' + k).trim(); V.glass = document.documentElement.dataset.theme === 'glass'; V.light = (() => { const [r, g2, b] = (V.colors.bg.match(/[0-9a-f]{2}/gi) || ['0', '0', '0']).map((h) => parseInt(h, 16)); return r + g2 + b > 380; })(); };
     css();
+    // colour helpers for the glow: parse any CSS colour once, weight = how much to dim it so all colours glow equally bright
+    const rgbCache = new Map();
+    const rgbOf = (col) => { if (!rgbCache.has(col)) { const c2 = document.createElement('canvas').getContext('2d'); c2.fillStyle = col; const v = c2.fillStyle, m = v.match(/^#(..)(..)(..)$/), r = m ? m.slice(1).map((h) => parseInt(h, 16)) : (v.match(/[\d.]+/g) || [128, 128, 128]).slice(0, 3).map(Number); rgbCache.set(col, r); } return rgbCache.get(col); };
+    const withA = (col, a) => { const [r, g2, b] = rgbOf(col); return `rgba(${r},${g2},${b},${a})`; };
+    const glowW = (col) => { const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }, [r, g2, b] = rgbOf(col).map(lin), Y = 0.2126 * r + 0.7152 * g2 + 0.0722 * b, Ls = Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y; return clamp((60 / Math.max(Ls, 20)) ** 2.2, 0.3, 2); };
     const mark = () => { if (!V.dirty) { V.dirty = true; requestAnimationFrame(draw); } };
     V.mark = mark;
     const lookTxt = () => { root.querySelector('.g-look-txt').textContent = LOOKS.find(([k]) => k === gs().look)[2]; };
@@ -480,16 +514,20 @@
       const colOf = (d) => c[STATUS[d.status] || 'muted'];
       const onScreen = (x, y, m = 40) => x > -m && y > -m && x < V.w + m && y < V.h + m;
 
-      // glow: soft light behind every concept in its status colour (areas blend: grey → yellow → green)
+      // glow (8.12 fix, his feedback): soft light behind every concept in its status colour.
+      // · zoom: radius = a multiple of the dot's own size, so the glow reads as part of the dot at every zoom
+      //   (before: switched between fixed pixels and map units → looked different per zoom).
+      // · colour: equal perceived brightness per colour (yellow looks much brighter than red/green at the same
+      //   opacity) → opacity scaled by lightness (CIE L*), see glowW. 'screen' blending so piles of glows don't blow out.
       if (s.glow) {
-        ctx.globalCompositeOperation = 'lighter';
-        const R = Math.max(L.look === 'web' ? 46 : 38, 34 / k) * k;
+        ctx.globalCompositeOperation = V.light ? 'multiply' : 'screen';
+        const wide = 7 * (0.8 + 0.2 * Math.sqrt(s.glowStr)), fade = 1;
         for (const n of vis) {
           if (n.kind !== 'c') continue;
-          const x = sx(n.x), y = sy(n.y); if (!onScreen(x, y, R)) continue;
-          const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
-          gr.addColorStop(0, colOf(n)); gr.addColorStop(1, 'transparent');
-          ctx.globalAlpha = (n.status === '⬜' ? 0.07 : 0.13) * (faded(n) ? 0.2 : 1); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
+          const R = dotR(n) * wide, x = sx(n.x), y = sy(n.y); if (!onScreen(x, y, R)) continue;
+          const gr = ctx.createRadialGradient(x, y, 0, x, y, R), col = colOf(n);
+          gr.addColorStop(0, col); gr.addColorStop(0.45, withA(col, 0.35)); gr.addColorStop(1, withA(col, 0));
+          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' ? 0.09 : 0.2) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
         }
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
@@ -687,6 +725,7 @@
       ${slider('labelSize', 'Text size', 0.9, 1.6, 0.05, 'Size of the names. Bigger text = fewer names fit at once.')}
       <label class="g-check"><input type="checkbox" data-k="glow" ${s.glow ? 'checked' : ''}> Glow</label>
       <p class="sub g-help">Soft light behind each concept in its status colour: grey = open, yellow = learned, green = solid, red = gap.</p>
+      ${slider('glowStr', 'Glow strength', 0.5, 4, 0.1, 'How bright the glow is (and a little wider). Every colour is evened out so yellow, green, red and grey look equally strong.')}
       <button data-reset>Back to defaults</button>
       <button class="primary" data-close>Done</button>`, (root) => {
       root.querySelectorAll('input[type=range]').forEach((i) => i.addEventListener('input', () => { saveGs({ [i.dataset.k]: Number(i.value) }); i.previousElementSibling.textContent = i.value; V.mark(); }));
