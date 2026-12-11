@@ -132,6 +132,7 @@
   }
 
   // per course: statements in total, linked by a chain, marked as base facts (Study → "Connected statements")
+  window.getGraphModel = () => getGraph(); // loot.js (passive tree) reads the same parsed nodes
   window.graphStats = async function () {
     const g = await getGraph();
     if (!g.stmts.length) return null;
@@ -351,7 +352,7 @@
     return lo.slice(0, -1).concat(up.slice(0, -1));
   }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const STATUS = { '🔴': 'bad', '🟡': 'warn', '🟢': 'good', '⬜': 'muted' };
+  const STATUS = { '🔴': 'bad', '🟡': 'warn', '🟢': 'good', '⬜': 'muted', '⬛': 'muted' };
   const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const LEVEL_PX = { topic: 120, concept: 70, stmt: 40 }; // on-screen gap a level needs before its labels show (× zoom timing)
   const FONT = { course: 16, topic: 13, concept: 12, stmt: 11 };
@@ -544,7 +545,7 @@
           const R = dotR(n) * wide, x = sx(n.x), y = sy(n.y); if (!onScreen(x, y, R)) continue;
           const gr = ctx.createRadialGradient(x, y, 0, x, y, R), col = colOf(n);
           gr.addColorStop(0, col); gr.addColorStop(0.45, withA(col, 0.35)); gr.addColorStop(1, withA(col, 0));
-          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' ? 0.09 : 0.2) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
+          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' || n.status === '⬛' ? 0.09 : 0.2) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
         }
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
@@ -614,7 +615,7 @@
         if (!onScreen(x, y, 10)) continue;
         ctx.globalAlpha = alphaOf(d) * (d.kind === 's' ? 0.9 : 1); ctx.fillStyle = colOf(d);
         ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
-        if (d.kind === 'c' && d.status === '⬜') { ctx.lineWidth = 1; ctx.strokeStyle = c.fg; ctx.globalAlpha *= 0.45; ctx.stroke(); }
+        if (d.kind === 'c' && (d.status === '⬜' || d.status === '⬛')) { ctx.lineWidth = 1; ctx.strokeStyle = c.fg; ctx.globalAlpha *= 0.45; ctx.stroke(); }
         if (V.sel === d.id) { ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = c.fg; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
         if (onScreen(x, y, 0)) probe.dots.push([x, y, dotR(d)]);
       }
@@ -698,7 +699,7 @@
   }
 
   // ---------- sheets ----------
-  const pill = (n) => `<span class="chip ${STATUS[n.status] || ''}">${esc(n.status)} ${esc({ '🔴': 'gap', '🟡': 'learned', '🟢': 'solid', '⬜': 'open' }[n.status] || '')}</span>`;
+  const pill = (n) => `<span class="chip ${STATUS[n.status] || ''}">${esc(n.status)} ${esc({ '🔴': 'gap', '🟡': 'learned', '🟢': 'solid', '⬜': 'open', '⬛': 'locked' }[n.status] || '')}</span>`;
   const mdx = (s) => esc(String(s)).replace(/\[\[([^\]|#]+)(?:#\^?([^\]|]+))?(?:\|([^\]]+))?\]\]/g, (_, p, c, l) => `<b>${l || p.split('/').pop()}</b>`).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\s*\^k\d+\s*$/, '');
   const goChips = (V, ids) => ids.map((id) => V.g.cById.get(id)).filter(Boolean).map((m) => `<button class="chip ${STATUS[m.status] || ''}" data-go="${esc(m.id)}">${esc(m.status)} ${esc(m.title)}</button>`).join('').replace(/^(.+)$/, '<div class="chips">$1</div>');
   const wireGo = (V) => (root) => root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.go; V.focus(id); nodeSheet(V, V.g.cById.get(id)); }));

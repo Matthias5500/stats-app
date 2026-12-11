@@ -11,6 +11,7 @@ window.renderTodayPage = function () {
   if (!DATA || !CFG.files) return;
   const today = DATA.today, k = window.viewDay || today, isToday = k === today;
   drawDayHead(k, isToday);
+  const lt = $('#loot-today'); lt.hidden = !isToday; if (isToday) window.renderLootCard?.('#loot-today', false);
   drawUpdateCard(isToday);
   drawQuestions(isToday);
   drawSched(k, isToday);
@@ -254,12 +255,15 @@ function openCalendar(month) {
 window.renderStudy = function () {
   const sub = LS.get('studySub', 'over');
   const seg = $('#study-sub');
-  seg.innerHTML = [['over', 'Overview'], ['graph', 'Graph']].map(([k, l]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${l}</button>`).join('');
-  seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { LS.set('studySub', b.dataset.s); document.body.classList.toggle('graph-on', b.dataset.s === 'graph'); render(); }));
-  $('#study-over').hidden = sub !== 'over'; $('#graph').hidden = sub !== 'graph';
-  document.body.classList.toggle('graph-on', sub === 'graph');
+  seg.className = 'seg seg-3';
+  seg.innerHTML = [['over', 'Overview'], ['tree', 'Tree'], ['graph', 'Graph']].map(([k, l]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${l}</button>`).join('');
+  seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { LS.set('studySub', b.dataset.s); document.body.classList.toggle('graph-on', b.dataset.s !== 'over'); render(); }));
+  $('#study-over').hidden = sub !== 'over'; $('#graph').hidden = sub !== 'graph'; $('#ptree').hidden = sub !== 'tree';
+  document.body.classList.toggle('graph-on', sub !== 'over');
   if (sub === 'graph') { window.renderGraph?.(); return; }
+  if (sub === 'tree') { window.renderTree?.($('#ptree')); return; }
   const root = $('#study-over'), ctx = ctxFor(); root.textContent = '';
+  { const lc = document.createElement('article'); lc.id = 'loot-study'; root.appendChild(lc); window.renderLootCard?.('#loot-study', true); }
   for (const id of ['streak', 'exams']) { const def = CARDS.find((c) => c.id === id); root.appendChild(fullCard(def, run(def, ctx), ctx)); }
   const el = document.createElement('article'); el.className = 'card'; el.id = 'conn-card';
   el.innerHTML = '<h2>Connected statements</h2><p class="sub">Loading the graph…</p>';

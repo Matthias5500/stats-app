@@ -13,3 +13,6 @@ Versions: the main address is the current app (v2 since 2026-11-12). `v1/` was d
 
 ## Smoke test (2026-11-25)
 `tools/smoke.sh` = free headless check (no AI): copies the study data, starts the mock GitHub + Chromium at 390 px, clicks every tab + the 🤖 sheet, fails on JS/console errors, overflow or empty tabs; screenshots in `~/snap/chromium/common/stats-smoke/shots`. Runs automatically before every `git push` via `.githooks/pre-push` (`git config core.hooksPath .githooks`, once per machine). Skip once with `--no-verify` only with a reason.
+
+## Loot (v2.14)
+`loot.js`: Freizeit balance, drop labels + sounds, runs, boss readiness and a passive-tree view of the concept graph. All data and the drop sounds live in the user's private data repo (`sounds/loot/*.mp3`, fetched with the token); this repo ships no audio. On a desktop with the optional local daemon (127.0.0.1:8792) the app updates live.
