@@ -417,6 +417,8 @@ body.graph-on .top { max-width: none; }
 .g-legend .muted { color: var(--muted); }
 .g-list { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
 .g-claim { font-size: 16px; color: var(--fg) !important; line-height: 1.4; }
+.g-st { font-size: 11px; margin-right: 2px; } /* v2.18 claim status: own marker or inherited */
+.g-list li.st-bad::marker { color: var(--bad); } .g-list li.st-warn::marker { color: var(--warn); } .g-list li.st-good::marker { color: var(--good); }
 .g-slider { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; }
 .g-slider input { grid-column: 1 / -1; width: 100%; padding: 0 !important; }
 .g-check { display: flex; gap: 8px; align-items: center; }

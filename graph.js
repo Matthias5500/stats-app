@@ -6,6 +6,8 @@
 // colour fade, pulses along the links, ✨ unlockable ring. Search dims instead of hiding.
 // v2.17: ▶ jetzt marker on the concept with the newest Verlauf line (+ header chip to jump there); slower pulses whose
 // trail stays softly lit until the next change.
+// v2.18: per-claim status `- text {🟡} ^k3` (no marker = inherits the concept); claim dots + sheet lists use it, a claim
+// change fades its dot + a small ring pulse (no line pulses) and counts as the last change for the trail.
 // Labels: exactly ONE level at any zoom (course → topic → concept → statement), placed greedily so they never overlap
 // or leave the screen. Glow colour = status. Layout = d3-force (vendor/d3-force.min.js, ISC) or fixed geometry; canvas renderer.
 // Ideas from LearnHarness (github.com/amosblomqvist/learnharness), no code from it.
@@ -61,7 +63,9 @@
       if (/^\s*- /.test(line)) sec[cur].push(line.replace(/^\s*- /, '').trim());
       else if (line.trim() && sec[cur].length && /^\s{2,}/.test(line)) sec[cur][sec[cur].length - 1] += ' ' + line.trim();
     }
-    const claims = (sec['Aussagen'] || []).map((t, i) => ({ id: (t.match(/\^(k\d+)\s*$/) || [])[1] || 'k' + (i + 1), text: t.replace(/\s*\^k\d+\s*$/, '') }));
+    // claim status (v2.18, docs/graph.md "Claim status"): `- text {🟡} ^k3`; no marker → st null = inherits the node status
+    const claims = (sec['Aussagen'] || []).map((t, i) => { const id = (t.match(/\^(k\d+)\s*$/) || [])[1] || 'k' + (i + 1), r = t.replace(/\s*\^k\d+\s*$/, ''), mk = r.match(/\s*\{(🔴|🟡|🟢)\}\s*$/);
+      return { id, text: mk ? r.slice(0, mk.index) : r, st: mk ? mk[1] : null }; });
     const needs = [...new Set((sec['Braucht'] || []).flatMap((l) => links(l).map((x) => x.path)))];
     const chains = (sec['Ketten'] || []).map((l) => {
       const [lhs, rhs] = l.replace(/\s*\(auto [^)]*\)\s*$/, '').split(/\s*→\s*/);
@@ -109,7 +113,7 @@
     const concepts = list.map((n) => ({ ...n, kind: 'c', ci: courses.indexOf(n.course), gk: n.course + '|' + (n.station || '') + '|' + n.topic, stmts: [] }));
     const cById = new Map(concepts.map((n) => [n.id, n]));
     const stmts = [];
-    for (const n of concepts) n.claims.forEach((c, i) => { const s = { kind: 's', id: n.id + '#' + c.id, cid: c.id, i, text: c.text, parent: n, course: n.course, ci: n.ci, status: n.status, gk: n.gk }; n.stmts.push(s); stmts.push(s); });
+    for (const n of concepts) n.claims.forEach((c, i) => { const s = { kind: 's', id: n.id + '#' + c.id, cid: c.id, i, text: c.text, parent: n, course: n.course, ci: n.ci, own: c.st, status: c.st || n.status, gk: n.gk }; n.stmts.push(s); stmts.push(s); });
     const sById = new Map(stmts.map((s) => [s.id, s]));
     const edges = [];
     for (const n of concepts) for (const p of n.needs) if (cById.has(p) && p !== n.id) edges.push({ a: cById.get(p), b: n });
@@ -588,7 +592,7 @@
     V.trail = prev?.trail || null; V.oldTrail = null;
     const TRAIL_OUT = 1600;
     let fxOn = false;
-    const fxLoop = () => { const t = performance.now(); V.fx = V.fx.filter((f) => t < f.t0 + f.dur); if (V.oldTrail && t > V.oldTrail.t0 + TRAIL_OUT) V.oldTrail = null; draw(); if (V.fx.length || V.oldTrail || g.concepts.some((n) => n._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
+    const fxLoop = () => { const t = performance.now(); V.fx = V.fx.filter((f) => t < f.t0 + f.dur); if (V.oldTrail && t > V.oldTrail.t0 + TRAIL_OUT) V.oldTrail = null; draw(); if (V.fx.length || V.oldTrail || g.dots.some((d) => d._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
     const fxKick = () => { if (!fxOn) { fxOn = true; requestAnimationFrame(fxLoop); } };
     const statusCol = (st) => V.colors[STATUS[st] || 'muted'];
 
@@ -622,15 +626,27 @@
       fxKick();
     }
     // called by the live feed: [{ id, from, to }]
-    V.applyChanges = (changes) => {
+    V.applyChanges = (changes) => { // [{ id, from, to }] node changes, [{ id, cid, from, to, own }] claim changes
       const t0 = performance.now(), out = [];
-      if (changes.some((ch) => g.cById.has(ch.id))) { if (V.trail) V.oldTrail = { tr: V.trail, t0 }; V.trail = { src: [], links: [], nodes: [] }; }
+      const dot = (ch) => (ch.cid ? g.sById.get(ch.id + '#' + ch.cid) : g.cById.get(ch.id));
+      if (changes.some(dot)) { if (V.trail) V.oldTrail = { tr: V.trail, t0 }; V.trail = { src: [], links: [], nodes: [] }; }
+      const cl = changes.filter((ch) => ch.cid); changes = changes.filter((ch) => !ch.cid);
       changes.forEach((ch, i) => {
         const n = g.cById.get(ch.id); if (!n) return;
-        n.status = ch.to; for (const st of n.stmts) st.status = ch.to;
+        n.status = ch.to; for (const st of n.stmts) if (!st.own) st.status = ch.to;
         // cap: the first 12 changes get pulses (staggered), the rest only fade their colour (a big pull can't flood the screen)
         if (i < 12) pulseFrom(n, ch.from, ch.to, t0 + i * 1000); else { n._fade = { from: ch.from, t0: t0 + 12 * 1000 }; V.trail.src.push([n.id, statusCol(ch.to)]); }
         out.push({ n, ...ch });
+      });
+      // claim changes (v2.18): own colour fade + a small ring pulse, no pulses along the lines; counts as "the last change"
+      const t1 = t0 + Math.min(changes.length, 12) * 1000;
+      cl.forEach((ch, i) => {
+        const s = dot(ch); if (!s) return;
+        const t = t1 + Math.min(i, 12) * 500, col = (RANK[ch.to] ?? 0) > (RANK[ch.from] ?? 0) ? statusCol(ch.to) : V.colors.bad;
+        s.own = ch.own; s.status = ch.to; s._fade = { from: ch.from, t0: t };
+        V.fx.push({ kind: 'cshock', n: s, col, t0: t, dur: 2000 });
+        V.trail.src.push([s.id, statusCol(ch.to)]);
+        out.push({ n: s, ...ch });
       });
       V.unl = calcUnl(); fxKick();
       return out;
@@ -660,7 +676,14 @@
         }
         const n = f.n, x = sx(n.x), y = sy(n.y), r = dotR(n);
         if (!onScr(x, y, 120)) continue;
-        if (f.kind === 'shock') {
+        if (f.kind === 'cshock') {
+          // claim: one small ring + soft flash (a node's shock is 2 rings up to 10× r)
+          const q = easeOut(p); ctx.globalAlpha = (1 - p) * 0.9; ctx.strokeStyle = f.col; ctx.lineWidth = 1.8 * (1 - p) + 0.4;
+          ctx.beginPath(); ctx.arc(x, y, r + 2 + q * Math.max(8, r * 4), 0, 2 * Math.PI); ctx.stroke();
+          const R = Math.max(10, r * 4) * (0.6 + 0.6 * q), rg = ctx.createRadialGradient(x, y, 0, x, y, R);
+          rg.addColorStop(0, withA(f.col, 0.6 * (1 - p))); rg.addColorStop(1, withA(f.col, 0));
+          ctx.globalCompositeOperation = V.light ? 'multiply' : 'screen'; ctx.globalAlpha = 1; ctx.fillStyle = rg; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); ctx.globalCompositeOperation = 'source-over';
+        } else if (f.kind === 'shock') {
           // two expanding rings + a big soft flash in the new colour
           for (const off of [0, 0.22]) { const q = clamp((p - off) / (1 - off), 0, 1); if (!q) continue;
             ctx.globalAlpha = (1 - q) * 0.9; ctx.strokeStyle = f.col; ctx.lineWidth = 2.5 * (1 - q) + 0.5; ctx.beginPath(); ctx.arc(x, y, r + easeOut(q) * r * 9, 0, 2 * Math.PI); ctx.stroke(); }
@@ -709,7 +732,7 @@
         ctx.beginPath(); ctx.arc(sx(n.x), sy(n.y), dotR(n) + 3, 0, 2 * Math.PI); ctx.stroke();
       }
       for (const [id, col] of tr.src) {
-        const n = g.cById.get(id); if (!n) continue; const x = sx(n.x), y = sy(n.y), r = dotR(n);
+        const n = g.cById.get(id) || g.sById.get(id); if (!n) continue; const x = sx(n.x), y = sy(n.y), r = dotR(n);
         ctx.globalAlpha = 0.95 * k * alphaOf(n); ctx.strokeStyle = col; ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.arc(x, y, r + 4.5, 0, 2 * Math.PI); ctx.stroke();
         ctx.globalAlpha = 0.4 * k * alphaOf(n); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r + 8, 0, 2 * Math.PI); ctx.stroke();
@@ -773,7 +796,8 @@
       if (sel || V.q) for (const n of g.concepts) for (const key of [n.course, n.gk]) grpA.set(key, Math.max(grpA.get(key) || 0, focusA(n)));
       const now = performance.now();
       // live: a concept that just changed fades from its old to its new colour (statements follow their concept)
-      const colOf = (d) => { const n = conceptOf(d), base = c[STATUS[n.status] || 'muted'], f = n._fade; if (!f) return base;
+      // statements: own status (v2.18 claim markers, else = concept); own fade, else the concept's while they inherit
+      const colOf = (d) => { const n = d.kind === 's' && (d.own || d._fade) ? d : conceptOf(d), base = c[STATUS[d.status] || 'muted'], f = n._fade; if (!f) return base;
         const p = clamp((now - f.t0) / 2200, 0, 1); if (p >= 1) { n._fade = null; return base; } return mixC(c[STATUS[f.from] || 'muted'], base, easeIO(p)); };
       const onScreen = (x, y, m = 40) => x > -m && y > -m && x < V.w + m && y < V.h + m;
 
@@ -963,6 +987,9 @@
   const wireGo = (V) => (root) => root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.go; V.focus(id); nodeSheet(V, V.g.cById.get(id)); }));
   const chainText = (ch) => `${ch.premises.map((p) => esc(p.label || p.text || '')).join(' <span class="muted">+</span> ')} <span class="muted">→</span> <b>${esc(ch.conclusion.label || '')}</b>${/\(auto [^)]*\)\s*$/.test(ch.raw) ? ' <small class="muted">(auto)</small>' : ''}`;
   const chainsOf = (V, n, st) => V.g.chains.filter((ch) => [...ch.from, ch.to].some((d) => (st ? d === st : d === n || d.parent === n)));
+  const stDot = (st) => `<span class="g-st ${STATUS[st.status] || 'muted'}" title="${st.own ? 'own status' : 'inherits the concept'}">${esc(st.status)}</span>`;
+  const stCount = (n) => { const m = {}; for (const st of n.stmts) m[st.status] = (m[st.status] || 0) + 1; const t = ['🔴', '🟡', '🟢', '⬜', '⬛'].filter((k) => m[k]).map((k) => `${k} ${m[k]}`).join(' · ');
+    return n.stmts.some((st) => st.own) && t ? ` <small class="muted">${t}</small>` : ''; };
   const stmtTag = (st) => (st.linked ? '<small class="good">linked</small>' : st.base ? '<small class="muted">plain fact</small>' : '<small class="warn">loose</small>');
 
   function nodeSheet(V, n) {
@@ -972,7 +999,7 @@
     openSheet(esc(n.title), `
       <div class="chips">${pill(n)}<span class="chip">${esc(n.course)}${n.station ? ' · ' + esc(n.station) : ''}</span><span class="chip">${esc(n.topic)}</span></div>
       ${n.last_reviewed ? `<p class="sub">Last reviewed ${esc(short(n.last_reviewed))}${n.last_score ? ' · ' + esc(n.last_score) : ''}</p>` : ''}
-      ${sec('Aussagen', n.stmts.length ? `<ol class="g-list">${n.stmts.map((st) => `<li>${mdx(st.text)} ${stmtTag(st)}</li>`).join('')}</ol>` : '')}
+      ${sec('Aussagen' + stCount(n), n.stmts.length ? `<ol class="g-list">${n.stmts.map((st) => `<li class="st-${STATUS[st.status] || 'muted'}">${stDot(st)} ${mdx(st.text)} ${stmtTag(st)}</li>`).join('')}</ol>` : '')}
       ${sec('Braucht', goChips(V, n.needs))}
       ${sec('Führt zu', goChips(V, leads))}
       ${sec('Ketten', chs.length ? `<ul class="g-list">${chs.map((ch) => `<li>${chainText(ch)}</li>`).join('')}</ul>` : '')}
@@ -986,8 +1013,8 @@
     const chs = chainsOf(V, n, st);
     openSheet(esc(n.title) + ' · Aussage', `
       <div class="chips">${pill(n)}<span class="chip">${esc(n.topic)}</span></div>
-      <p class="g-claim">${mdx(st.text)}</p>
-      <p class="sub">${stmtTag(st)}</p>
+      <p class="g-claim">${stDot(st)} ${mdx(st.text)}</p>
+      <p class="sub">${stmtTag(st)} <small class="muted">${st.own ? 'own status' : 'inherits the concept status'}</small></p>
       ${chs.length ? `<h3>Ketten</h3><ul class="g-list">${chs.map((ch) => `<li>${chainText(ch)}</li>`).join('')}</ul>` : `<p class="sub">${st.base ? 'Marked as a plain fact (no “why” needed).' : 'No chain uses this statement yet.'}</p>`}
       ${goChips(V, [n.id])}`, wireGo(V));
   }
@@ -1034,14 +1061,15 @@
     const sha = (await r.text()).trim(); LS.set('graphHead', { repo, etag: r.headers.get('ETag'), sha }); return sha;
   }
   // everything except status / review info: a difference here needs a new view
-  const shape = (n) => JSON.stringify([n.title, n.course, n.station, n.topic, n.needs, n.claims, n.chains.map((c) => c.raw), n.base]);
+  const shape = (n) => JSON.stringify([n.title, n.course, n.station, n.topic, n.needs, n.claims.map((c) => [c.id, c.text]), n.chains.map((c) => c.raw), n.base]);
 
   // new graph model → new view that keeps the old one's camera + positions; status changes still animate
   function rebuild(gNew) {
     const old = view, diffs = [];
     for (const n of gNew.concepts) {
       const o = old.g.cById.get(n.id);
-      if (o && o.status !== n.status) { diffs.push({ id: n.id, from: o.status, to: n.status }); n.status = o.status; for (const st of n.stmts) st.status = o.status; }
+      if (o && o.status !== n.status) { diffs.push({ id: n.id, from: o.status, to: n.status }); n.status = o.status; for (const st of n.stmts) if (!st.own) st.status = o.status; }
+      if (o) for (const st of n.stmts) { const os = old.g.sById.get(st.id); if (os && os.own !== st.own && os.status !== st.status) { diffs.push({ id: n.id, cid: st.cid, from: os.status, to: st.status, own: st.own }); st.status = os.status; st.own = os.own; } }
     }
     G = gNew; loadedFor = DATA?.fetched;
     view = makeView(document.getElementById('graph'), gNew, old.snap()); window.graphView = view;
@@ -1054,6 +1082,10 @@
       const n = g.cById.get(r.id);
       if (!n || shape(n) !== shape(r)) return false;
       if (r.status !== n.status) changes.push({ id: r.id, from: n.status, to: r.status });
+      // claim: effective status after the node change (an unmarked claim follows its node; that's no claim change)
+      for (const c of r.claims) { const st = n.stmts.find((x) => x.cid === c.id), to = c.st || r.status; if (!st) continue;
+        if (c.st !== st.own) { if (to !== st.status) changes.push({ id: r.id, cid: c.id, from: st.status, to, own: c.st }); else st.own = c.st; } }
+      n.claims = r.claims;
       Object.assign(n, { last_reviewed: r.last_reviewed, last_score: r.last_score, extra: r.extra });
     }
     if (changes.length) view.applyChanges(changes);
