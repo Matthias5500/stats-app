@@ -12,7 +12,8 @@
 // or leave the screen. Glow colour = status. Layout = d3-force (vendor/d3-force.min.js, ISC) or fixed geometry; canvas renderer.
 // Ideas from LearnHarness (github.com/amosblomqvist/learnharness), no code from it.
 (() => {
-  const GV = 2; // parsed-node cache version: bump when parseNode() changes (2 = Basisfakten)
+  const GV = 3; // parsed-node cache version: bump when parseNode() changes (2 = Basisfakten, 3 = claim markers v2.18.1: without it
+  // records parsed by v2.17 after the data push stayed cached under the new blob sha → every claim inherited the node colour)
   const LOOKS = [
     ['web', 'Web', 'Obsidian-style bubbles: each course has its own gravity, courses only touch where a link connects them. Drag a dot and the rest follows.'],
     ['float', 'Float', 'Floating clusters: concepts drift together by topic, faint boxes show the topics. Drag a dot and the rest follows.'],
