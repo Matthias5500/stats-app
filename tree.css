@@ -1,0 +1,52 @@
+/* Passive tree v2 (tree.js): block overview → one block as a top-down skill tree with labelled pills */
+#ptree { --tv-bg: #0c0b09; --tv-card: #17140f; --tv-line: #3a3326; --tv-ink: #ece4d0; --tv-mut: #a59a82; --tv-gold: #e9b949; --tv-green: #74c69d; --tv-red: #ef7a6b; --tv-blue: #8fd0ff; display: grid; gap: 10px; color: var(--tv-ink); }
+#ptree .tv-courses { display: flex; gap: 6px; flex-wrap: wrap; }
+#ptree .tv-chip { background: var(--tv-card); color: var(--tv-ink); border: 1px solid var(--tv-line); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px; min-height: 40px; cursor: pointer; }
+#ptree .tv-chip.on { border-color: var(--tv-gold); color: var(--tv-gold); }
+#ptree .tv-chip:disabled { opacity: .35; }
+#ptree .tv-boss { background: var(--tv-card); border: 1px solid #6b4a22; border-radius: 14px; padding: 10px 14px; }
+#ptree .tv-boss-t { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 15px; }
+#ptree .tv-boss-t span { color: var(--tv-mut); }
+#ptree .tv-bar { display: flex; height: 7px; border-radius: 4px; background: #2a251c; overflow: hidden; margin-top: 6px; }
+#ptree .tv-bar.big { height: 10px; }
+#ptree .tv-bar i.y { background: linear-gradient(90deg, #af6025, var(--tv-gold)); } .tv-bar i.r { background: var(--tv-red); opacity: .8; } .tv-bar i.u { background: var(--tv-blue); opacity: .55; }
+#ptree .tv-sub { color: var(--tv-mut); font-size: 14px; margin: 0; }
+#ptree .tv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+#ptree .tv-block { text-align: left; background: var(--tv-card); border: 1px solid var(--tv-line); border-radius: 14px; padding: 12px 14px; color: var(--tv-ink); font: inherit; cursor: pointer; display: grid; gap: 4px; }
+#ptree .tv-block:hover, #ptree .tv-block:focus-visible { border-color: var(--tv-gold); outline: none; }
+#ptree .tv-bt { font-weight: 700; font-size: 16px; }
+#ptree .tv-bs { color: var(--tv-mut); font-size: 13px; }
+#ptree .tv-stars { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+#ptree .tv-star { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--tv-line); color: var(--tv-mut); }
+#ptree .tv-star.s-y { color: #1b1408; background: var(--tv-gold); border-color: var(--tv-gold); } .tv-star.s-g { color: #08160f; background: var(--tv-green); border-color: var(--tv-green); }
+#ptree .tv-star.s-r { color: var(--tv-red); border-color: var(--tv-red); } .tv-star.s-u { color: var(--tv-blue); border-color: var(--tv-blue); }
+#ptree .tv-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#ptree .tv-nav b { font-size: 17px; flex: 1; min-width: 120px; text-align: center; }
+#ptree .tv-tree { position: relative; background: radial-gradient(ellipse at top, #1d1912, var(--tv-bg) 70%); border: 1px solid var(--tv-line); border-radius: 16px; padding: 14px 8px 18px; display: grid; gap: 34px; overflow: hidden; }
+#ptree .tv-row { position: relative; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 10px; }
+#ptree .tv-ext { gap: 6px; padding-bottom: 4px; border-bottom: 1px dashed var(--tv-line); }
+#ptree .tv-lab { width: 100%; text-align: center; font-size: 12px; color: var(--tv-mut); }
+#ptree .tv-pill { display: grid; gap: 1px; justify-items: center; text-align: center; max-width: min(46%, 220px); min-height: 44px; padding: 7px 12px; border-radius: 12px; background: #141210; border: 1.5px solid #3d3a34; color: #8f897b; font: inherit; font-size: 14px; line-height: 1.25; cursor: pointer; }
+#ptree .tv-pill small { font-size: 11px; opacity: .8; }
+#ptree .tv-pill.ext { font-size: 12px; min-height: 0; padding: 4px 10px; border-style: dashed; display: inline-block; }
+#ptree .tv-pill.ext small { color: var(--tv-mut); }
+#ptree .tv-pill.notable { border-width: 2.5px; font-weight: 700; padding: 9px 14px; }
+#ptree .tv-pill.keystone { border-width: 3px; font-weight: 800; padding: 11px 16px; outline: 1.5px solid #af6025; outline-offset: 3px; }
+#ptree .tv-pill.s-y { background: linear-gradient(#f1c95c, #c8962e); color: #1b1408; border-color: #ffe9a8; box-shadow: 0 0 14px rgba(233,185,73,.45); }
+#ptree .tv-pill.s-g { background: linear-gradient(#8fe0b5, #4ea57a); color: #07150d; border-color: #c8f5dc; box-shadow: 0 0 14px rgba(116,198,157,.45); }
+#ptree .tv-pill.s-r { background: #2a1210; color: #ffd2cb; border-color: var(--tv-red); }
+#ptree .tv-pill.s-u { background: #10171d; color: #d8efff; border-color: var(--tv-blue); animation: tv-pulse 1.8s ease-in-out infinite; }
+#ptree .tv-pill.s-x { color: #a39c8c; }
+#ptree .tv-pill.sel { outline: 2px solid #fff; outline-offset: 2px; }
+@keyframes tv-pulse { 50% { box-shadow: 0 0 16px rgba(143,208,255,.55); } }
+@media (prefers-reduced-motion: reduce) { #ptree .tv-pill.s-u { animation: none; } }
+#ptree .tv-lines { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; overflow: visible; }
+#ptree .tv-lines path { fill: none; stroke: #3a3529; stroke-width: 2; }
+#ptree .tv-lines path.ext { stroke-dasharray: 4 4; }
+#ptree .tv-lines path.lit { stroke: #b8923e; stroke-width: 2.5; }
+#ptree .tv-lines path.hot { stroke: #fff; stroke-width: 3; }
+#ptree .tv-lines circle { fill: #3a3529; } .tv-lines circle.lit { fill: #b8923e; } .tv-lines circle.hot { fill: #fff; }
+#ptree .tv-info { position: sticky; bottom: calc(var(--nav-h, 64px) + 10px); z-index: 3; background: rgba(14,12,9,.96); border: 1px solid #6b4a22; border-radius: 14px; padding: 10px 40px 10px 14px; font-size: 14px; }
+#ptree .tv-info p { margin: 4px 0 0; color: var(--tv-mut); }
+#ptree .tv-info .tv-miss { color: var(--tv-blue); }
+#ptree .tv-x { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--tv-line); background: none; color: var(--tv-ink); cursor: pointer; }

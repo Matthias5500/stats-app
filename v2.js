@@ -257,9 +257,9 @@ window.renderStudy = function () {
   const seg = $('#study-sub');
   seg.className = 'seg seg-3';
   seg.innerHTML = [['over', 'Overview'], ['tree', 'Tree'], ['graph', 'Graph']].map(([k, l]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${l}</button>`).join('');
-  seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { LS.set('studySub', b.dataset.s); document.body.classList.toggle('graph-on', b.dataset.s !== 'over'); render(); }));
+  seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { LS.set('studySub', b.dataset.s); document.body.classList.toggle('graph-on', b.dataset.s === 'graph'); render(); }));
   $('#study-over').hidden = sub !== 'over'; $('#graph').hidden = sub !== 'graph'; $('#ptree').hidden = sub !== 'tree';
-  document.body.classList.toggle('graph-on', sub !== 'over');
+  document.body.classList.toggle('graph-on', sub === 'graph');
   if (sub === 'graph') { window.renderGraph?.(); return; }
   if (sub === 'tree') { window.renderTree?.($('#ptree')); return; }
   const root = $('#study-over'), ctx = ctxFor(); root.textContent = '';

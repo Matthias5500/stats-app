@@ -1,6 +1,6 @@
 // Caches the app shell so it opens offline; data always comes fresh from GitHub (app.js keeps the last copy).
-const SHELL = 'stats2-v15'; // bump together with APP_V in app.js
-const FILES = ['./', 'index.html', 'style.css', 'v2.css', 'app.js', 'log.js', 'v2.js', 'body.js', 'graph.js', 'loot.js', 'vendor/d3-force.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
+const SHELL = 'stats2-v16'; // bump together with APP_V in app.js
+const FILES = ['./', 'index.html', 'style.css', 'v2.css', 'tree.css', 'app.js', 'log.js', 'v2.js', 'body.js', 'graph.js', 'tree.js', 'loot.js', 'vendor/d3-force.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^stats2?-/.test(k) && k !== SHELL).map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', (e) => {
