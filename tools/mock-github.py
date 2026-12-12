@@ -62,6 +62,20 @@ class H(BaseHTTPRequestHandler):
                 return self.out(200, {"object": {"sha": "HEAD"}})
             if p[1] == "commits":
                 return self.out(200, {"tree": {"sha": "TREE"}})
+        if p[0] == "commits":  # head sha of "main" = hash of every file's path + mtime + size (graph live poll)
+            h = hashlib.sha1()
+            for d, dirs, files in os.walk(ROOT):
+                dirs[:] = sorted(x for x in dirs if x not in (".git", "node_modules", "material"))
+                for n in sorted(files):
+                    st = os.stat(os.path.join(d, n))
+                    h.update(f"{os.path.relpath(os.path.join(d, n), ROOT)}|{st.st_mtime_ns}|{st.st_size}\n".encode())
+            sha = h.hexdigest()
+            etag = '"' + sha + '"'
+            if self.headers.get("If-None-Match") == etag:
+                return self.out(304, etag=etag)
+            if "sha" in (self.headers.get("Accept") or ""):
+                return self.out(200, sha.encode(), "text/plain", etag)
+            return self.out(200, {"sha": sha}, etag=etag)
         if p[0] == "contents":
             rel = "/".join(p[1:])
             full = os.path.normpath(os.path.join(ROOT, rel))

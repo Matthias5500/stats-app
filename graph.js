@@ -2,6 +2,8 @@
 // Dots = concepts + their statements ("Aussagen", tiny dots from the start). Lines = prerequisites ("Braucht"),
 // statement twigs (statement → its concept) and chains ("Ketten": premises → junction → result).
 // Four looks (v2 slice 8): web (LearnHarness-like spider web, opens first) · float · rings (tidy tree per course) · tree (bottom-up).
+// Live (v2.16): status changes from the local daemon (desktop) or a 30 s GitHub head poll (phone) animate in place:
+// colour fade, pulses along the links, ✨ unlockable ring. Search dims instead of hiding.
 // Labels: exactly ONE level at any zoom (course → topic → concept → statement), placed greedily so they never overlap
 // or leave the screen. Glow colour = status. Layout = d3-force (vendor/d3-force.min.js, ISC) or fixed geometry; canvas renderer.
 // Ideas from LearnHarness (github.com/amosblomqvist/learnharness), no code from it.
@@ -358,7 +360,8 @@
   const FONT = { course: 16, topic: 13, concept: 12, stmt: 11 };
 
   // ---------- view ----------
-  function makeView(root, g) {
+  // prev = the old view's snap() when the graph model was rebuilt (live update): camera, search, selection, positions stay
+  function makeView(root, g, prev) {
     const s0 = gs();
     root.innerHTML = `
       <div class="seg seg-4 g-looks">${LOOKS.map(([k, l]) => `<button data-look="${k}" class="${k === s0.look ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -370,9 +373,9 @@
         <button class="icon-btn" data-g="set" aria-label="Graph settings">⚙</button>
       </div>
       <div class="g-chips"></div>
-      <div class="g-stage"><canvas></canvas><div class="g-legend"><span class="bad">●</span> gap <span class="warn">●</span> learned <span class="good">●</span> solid <span class="muted">●</span> open</div><div class="g-level"></div></div>`;
+      <div class="g-stage"><canvas></canvas><div class="g-legend"><span class="bad">●</span> gap <span class="warn">●</span> learned <span class="good">●</span> solid <span class="muted">●</span> open <span style="color:#8fd0ff">◯</span> unlockable</div><div class="g-level"></div></div>`;
     const canvas = root.querySelector('canvas'), stage = root.querySelector('.g-stage'), ctx = canvas.getContext('2d');
-    const V = { g, L: null, cam: null, w: 0, h: 0, dpr: 1, dirty: false, hover: null, sel: null, q: '', dim: new Set(LS.get('graphDim', [])), colors: {}, last: null };
+    const V = { g, L: null, cam: null, w: 0, h: 0, dpr: 1, dirty: false, hover: null, sel: prev?.sel && g.cById.has(prev.sel) ? prev.sel : null, q: norm((prev?.q || '').trim()), dim: new Set(LS.get('graphDim', [])), colors: {}, last: null };
     const css = () => { const st = getComputedStyle(document.documentElement); for (const k of ['bg', 'fg', 'muted', 'line', 'accent', 'good', 'warn', 'bad']) V.colors[k] = st.getPropertyValue('--' + k).trim(); V.glass = document.documentElement.dataset.theme === 'glass'; V.light = (() => { const [r, g2, b] = (V.colors.bg.match(/[0-9a-f]{2}/gi) || ['0', '0', '0']).map((h) => parseInt(h, 16)); return r + g2 + b > 380; })(); };
     css();
     // colour helpers for the glow: parse any CSS colour once, weight = how much to dim it so all colours glow equally bright
@@ -389,7 +392,10 @@
     const drawChips = () => { chips.innerHTML = g.courses.map((c) => `<button class="chip ${V.dim.has(c) ? 'off' : ''}" data-c="${esc(c)}">${esc(c)} <small>${g.concepts.filter((n) => n.course === c).length}</small></button>`).join(''); };
     drawChips();
     chips.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; const c = b.dataset.c; V.dim.has(c) ? V.dim.delete(c) : V.dim.add(c); LS.set('graphDim', [...V.dim]); drawChips(); mark(); });
+    root.querySelector('.g-search').value = prev?.q || '';
     root.querySelector('.g-search').addEventListener('input', (e) => { V.q = norm(e.target.value.trim()); mark(); });
+    // Enter = zoom to the matches (12.12); ⌖ fits the matches too while a search is typed
+    root.querySelector('.g-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fit(); mark(); e.target.blur(); } });
     root.querySelector('[data-g=fit]').addEventListener('click', () => { fit(); mark(); });
     root.querySelector('[data-g=set]').addEventListener('click', () => settingsSheet(V));
     // fullscreen (8.12, his ask): the graph covers the whole screen (CSS overlay, works on every phone) and, where the
@@ -404,6 +410,7 @@
       requestAnimationFrame(() => { resize(); fit(); mark(); });
     };
     fullBtn.addEventListener('click', () => setFull(!root.classList.contains('g-full')));
+    if (root.classList.contains('g-full')) { fullBtn.textContent = '✕'; fullBtn.setAttribute('aria-label', 'Exit fullscreen'); } // rebuilt while fullscreen
     const fsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && root.classList.contains('g-full')) setFull(false); };
     document.addEventListener('fullscreenchange', fsChange); document.addEventListener('webkitfullscreenchange', fsChange);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root.classList.contains('g-full')) setFull(false); });
@@ -414,19 +421,29 @@
     });
 
     const conceptOf = (d) => (d.kind === 's' ? d.parent : d);
-    const visible = (d) => { if (!V.q) return true; const n = conceptOf(d); return norm(n.title).includes(V.q) || norm(n.topic).includes(V.q) || n.claims.some((c) => norm(c.text).includes(V.q)); };
+    // search = focus, not filter (12.12, his ask): matches stay bright, their direct neighbours ~40 %, the rest ~8 % (glow
+    // and names too). Nothing is hidden, so dragging/tapping still works on everything. ≤ 10 matches → their names show.
+    const qHit = (d) => { if (!V.q) return true; const n = conceptOf(d); return norm(n.title).includes(V.q) || norm(n.topic).includes(V.q) || n.claims.some((c) => norm(c.text).includes(V.q)); };
+    const visible = () => true;
+    V.qm = { q: null, hits: new Set(), near: new Set() };
+    const qState = () => { if (V.qm.q === V.q) return V.qm; const hits = new Set(V.q ? g.concepts.filter(qHit).map((n) => n.id) : []), near = new Set();
+      for (const e of g.edges) { if (hits.has(e.a.id)) near.add(e.b.id); if (hits.has(e.b.id)) near.add(e.a.id); }
+      return (V.qm = { q: V.q, hits, near }); };
+    const qAlpha = (d) => { if (!V.q) return 1; const { hits, near } = qState(), id = conceptOf(d).id; return hits.has(id) ? 1 : near.has(id) ? 0.38 : 0.08; };
     const faded = (d) => V.dim.has(d.course);
 
     function relayout() { V.L = layout(g, gs().look, V.w && V.h ? V.w / V.h : innerWidth / Math.max(1, innerHeight - 260)); }
-    const bounds = () => {
-      const vs = g.dots.filter(visible).length ? g.dots.filter(visible) : g.dots, b = bbox([...vs, ...(V.L.anchors || []).filter((a) => a.level === 'course')]);
+    // hits = only the search matches (fit while searching); kFit (zoom stages, zoom limits) always = the whole graph
+    const bounds = (hits) => {
+      const hs = hits && V.q ? g.dots.filter(qHit) : [], b = bbox(hs.length ? hs : [...g.dots, ...(V.L.anchors || []).filter((a) => a.level === 'course')]);
       const pad = 26, x0 = b.x0 - pad, x1 = b.x1 + pad, y0 = b.y0 - pad, y1 = b.y1 + pad;
       return { x0, x1, y0, y1, k: Math.min(V.w / (x1 - x0), V.h / (y1 - y0), 6) };
     };
     function fit() {
       if (!V.w) return;
-      const b = bounds();
-      V.cam = { k: b.k, x: V.w / 2 - b.k * (b.x0 + b.x1) / 2, y: V.h / 2 - b.k * (b.y0 + b.y1) / 2, kFit: b.k };
+      const b = bounds(true), kFit = V.q ? bounds().k : b.k;
+      V.cam = { k: b.k, x: V.w / 2 - b.k * (b.x0 + b.x1) / 2, y: V.h / 2 - b.k * (b.y0 + b.y1) / 2, kFit };
+      V.moved = false; // untouched fit view → a stage resize simply fits again
     }
     V.fit = fit;
     // zoom where each label level starts (index = level); ≥ 1.3× apart so every level gets its own band
@@ -437,13 +454,41 @@
     };
     V.levelKs = levelKs;
     const resize = () => {
-      const r = stage.getBoundingClientRect(); V.dpr = window.devicePixelRatio || 1; V.w = r.width; V.h = r.height;
+      const r = stage.getBoundingClientRect(), ow = V.w || prev?.w, oh = V.h || prev?.h; V.dpr = window.devicePixelRatio || 1; V.w = r.width; V.h = r.height;
       canvas.width = Math.round(r.width * V.dpr); canvas.height = Math.round(r.height * V.dpr); canvas.style.width = r.width + 'px'; canvas.style.height = r.height + 'px';
       if (!V.w || !V.h) return;
-      if (!V.L) relayout();
-      if (!V.cam) fit(); else V.cam.kFit = bounds().k;
+      if (!V.L) { relayout(); if (prev?.look === V.L.look && V.L.sim) adopt(prev.pos); }
+      if (prev) { if (prev.moved && prev.cam) { V.cam = { ...prev.cam }; V.moved = true; } prev = null; }
+      // camera on resize (12.12 fix: phone rotation / layout settling kept a stale camera and only updated kFit):
+      // untouched view → fit again; moved by hand → same world point stays in the middle, same zoom relative to "fit"
+      const kFit = bounds().k;
+      if (!V.cam || !V.moved || !ow || !oh) fit();
+      else if (ow !== V.w || oh !== V.h) { const c = V.cam, wx = (ow / 2 - c.x) / c.k, wy = (oh / 2 - c.y) / c.k, k = c.k * (kFit / c.kFit); V.cam = { k, x: V.w / 2 - wx * k, y: V.h / 2 - wy * k, kFit }; }
+      else V.cam.kFit = kFit;
       mark();
     };
+    // rebuilt model (live): old dots keep their spot; new ones start next to a linked/same-course dot and settle around
+    // the pinned old ones, so nothing jumps (web + float only; rings + tree are fixed geometry and just redraw)
+    function adopt(pos) {
+      const at = (d) => pos.get(d.id), placed = g.concepts.filter(at);
+      if (!placed.length) return;
+      for (const d of g.dots) { const p = at(d); if (p) { d.x = p[0]; d.y = p[1]; } }
+      for (const n of g.concepts) {
+        if (at(n)) continue;
+        const nb = [...n.needs, ...(g.leadsTo.get(n.id) || [])].map((id) => g.cById.get(id)).find((m) => m && at(m));
+        const same = placed.filter((m) => m.course === n.course), c = nb || centroid(same.length ? same : placed);
+        n.x = c.x + (hash(n.id) - 0.5) * 40; n.y = c.y + (hash(n.id + '#') - 0.5) * 40;
+      }
+      for (const n of g.concepts) n.stmts.forEach((st, i) => { if (!at(st)) { const a = (2 * Math.PI * i) / n.stmts.length; st.x = n.x + Math.cos(a) * 14; st.y = n.y + Math.sin(a) * 14; } });
+      const s = V.L.sim, old = g.dots.filter(at);
+      for (const d of old) { d.fx = d.x; d.fy = d.y; }
+      s.alpha(0.5); for (let i = 0; i < 120; i++) s.tick();
+      for (const d of g.dots) { d.fx = d.fy = null; d.vx = d.vy = 0; }
+      s.alpha(0);
+      if (V.L.reanchor) V.L.anchors = V.L.reanchor();
+      V.L.sp = { ...V.L.sp, concept: spacing(g.concepts), stmt: spacing(g.stmts) };
+    }
+    V.snap = () => ({ cam: V.cam && { ...V.cam }, moved: !!V.moved, w: V.w, h: V.h, look: V.L?.look, sel: V.sel, q: root.querySelector('.g-search').value, pos: new Map(g.dots.map((d) => [d.id, [d.x, d.y]])) });
     new ResizeObserver(resize).observe(stage);
     requestAnimationFrame(resize); V.resize = resize;
 
@@ -462,7 +507,7 @@
     const kMax = () => Math.max(V.cam.kFit * 12, levelKs().slice(-1)[0] * 5);
     const zoomAt = (sx, sy, f) => {
       const k = clamp(V.cam.k * f, V.cam.kFit * 0.5, kMax()), [wx, wy] = toWorld(sx, sy);
-      V.cam.k = k; V.cam.x = sx - wx * k; V.cam.y = sy - wy * k; mark();
+      V.cam.k = k; V.cam.x = sx - wx * k; V.cam.y = sy - wy * k; V.moved = true; mark();
     };
     // dot radius on screen (px): grows a little with zoom, stays tiny far out (LearnHarness look)
     const dotR = (d) => { const s = gs(), k = V.cam.k, web = V.L.look === 'web';
@@ -500,7 +545,7 @@
         else gesture.kind = 'pan';
       }
       if (gesture.kind === 'drag') { if (dragging) { const [wx, wy] = toWorld(e.offsetX, e.offsetY); dragging.fx = wx; dragging.fy = wy; } return; }
-      if (gesture.kind === 'pan') { V.cam.x = gesture.cam.x + dx; V.cam.y = gesture.cam.y + dy; mark(); }
+      if (gesture.kind === 'pan') { V.cam.x = gesture.cam.x + dx; V.cam.y = gesture.cam.y + dy; V.moved = true; mark(); }
     });
     const up = (e) => {
       ptr.delete(e.pointerId);
@@ -517,6 +562,119 @@
     canvas.addEventListener('pointerleave', () => { if (V.hover) { V.hover = null; mark(); } });
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
+    // ---------- live: status change → colour fade + pulses along the lines (12.12, prototype OK'd by him) ----------
+    // Rules:
+    //  · up (⬛/⬜ → 🔴 → 🟡 → 🟢): bright pulse in the new colour runs FORWARD along "Führt zu" (what builds on it),
+    //    a faint one BACKWARD along "Braucht" (its prerequisites get "reinforced"), chain partners get a faint one too.
+    //    Forward pulses keep going one more hop, weaker. A locked node whose "Braucht" are now all ≥ 🟡 bursts ✨ unlockable.
+    //  · down (→ 🔴): a red pulse runs forward only; dependents flash a red rim ("built on a gap").
+    const UNL = '#8fd0ff', LIT = new Set(['🟡', '🟢']), RANK = { '⬛': 0, '⬜': 0, '🔴': 1, '🟡': 2, '🟢': 3 };
+    const easeIO = (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2), easeOut = (p) => 1 - (1 - p) ** 3;
+    const mixC = (a, b, p) => { const A = rgbOf(a), B = rgbOf(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * p)).join(',')})`; };
+    const unlockable = (n) => n.status === '⬛' && n.needs.filter((id) => g.cById.has(id)).every((id) => LIT.has(g.cById.get(id).status));
+    const calcUnl = () => new Set(g.concepts.filter(unlockable).map((n) => n.id));
+    V.unl = calcUnl();
+    V.fx = [];
+    let fxOn = false;
+    const fxLoop = () => { const t = performance.now(); V.fx = V.fx.filter((f) => t < f.t0 + f.dur); draw(); if (V.fx.length || g.concepts.some((n) => n._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
+    const fxKick = () => { if (!fxOn) { fxOn = true; requestAnimationFrame(fxLoop); } };
+    const statusCol = (st) => V.colors[STATUS[st] || 'muted'];
+
+    // one status change. t = start time (several changes in one poll are staggered by the caller)
+    function pulseFrom(n, from, to, t) {
+      const up = (RANK[to] ?? 0) > (RANK[from] ?? 0), col = up ? statusCol(to) : V.colors.bad;
+      const before = V.unl;
+      n._fade = { from, t0: t };
+      V.fx.push({ kind: 'shock', n, col, t0: t, dur: 1100 });
+      const HOP = 650, seen = new Set([n.id]), fwd = [];
+      const travel = (a, b, delay, strength, kind) => {
+        V.fx.push({ kind: 'travel', a, b, col, t0: t + delay, dur: HOP, strength });
+        V.fx.push({ kind: kind || 'arrive', n: b, col, t0: t + delay + HOP, dur: 1300, strength });
+      };
+      for (const id of g.leadsTo.get(n.id) || []) { const b = g.cById.get(id); if (!b || seen.has(id)) continue; seen.add(id); travel(n, b, 0, 1, up ? 'arrive' : 'risk'); fwd.push(b); }
+      if (up) {
+        for (const id of n.needs) { const b = g.cById.get(id); if (!b || seen.has(id)) continue; seen.add(id); travel(n, b, 0, 0.45); }
+        for (const ch of g.chains) { const ns = [...new Set([...ch.from, ch.to].map(conceptOf))]; if (!ns.includes(n)) continue; for (const b of ns) if (!seen.has(b.id)) { seen.add(b.id); travel(n, b, 0, 0.35); } }
+      }
+      // second hop forward, weaker (cap so a hub doesn't light the whole map)
+      let cap = 24;
+      for (const a of fwd) for (const id of g.leadsTo.get(a.id) || []) { const b = g.cById.get(id); if (!b || seen.has(id) || cap-- <= 0) continue; seen.add(id); travel(a, b, HOP, 0.4, up ? 'arrive' : 'risk'); }
+      // ✨ newly unlockable (computed, never stored, docs/loot.md) → burst when the pulse reaches them
+      V.unl = calcUnl();
+      let slot = 0;
+      for (const id of V.unl) if (!before.has(id)) { const b = g.cById.get(id); V.fx.push({ kind: 'unlock', n: b, t0: t + HOP + slot * 180, dur: 2600, slot: slot++ }); }
+      for (const id of before) if (!V.unl.has(id)) { const b = g.cById.get(id); if (b.status === '⬛') V.fx.push({ kind: 'relock', n: b, t0: t + HOP, dur: 1400 }); }
+      fxKick();
+    }
+    // called by the live feed: [{ id, from, to }]
+    V.applyChanges = (changes) => {
+      const t0 = performance.now(), out = [];
+      changes.forEach((ch, i) => {
+        const n = g.cById.get(ch.id); if (!n) return;
+        n.status = ch.to; for (const st of n.stmts) st.status = ch.to;
+        // cap: the first 12 changes get pulses (staggered), the rest only fade their colour (a big pull can't flood the screen)
+        if (i < 12) pulseFrom(n, ch.from, ch.to, t0 + i * 450); else n._fade = { from: ch.from, t0: t0 + 12 * 450 };
+        out.push({ n, ...ch });
+      });
+      V.unl = calcUnl(); fxKick();
+      return out;
+    };
+
+    function drawFx(now, sx, sy) {
+      if (!V.fx.length) return;
+      const onScr = (x, y, m) => x > -m && y > -m && x < V.w + m && y < V.h + m;
+      ctx.save();
+      for (const f of V.fx) {
+        const p = (now - f.t0) / f.dur; if (p < 0 || p > 1) continue;
+        if (!visible(f.n || f.b) || faded(f.n || f.b)) continue;
+        if (f.kind === 'travel') {
+          const ax = sx(f.a.x), ay = sy(f.a.y), bx = sx(f.b.x), by = sy(f.b.y), q = easeIO(p);
+          const hx = ax + (bx - ax) * q, hy = ay + (by - ay) * q, tq = Math.max(0, q - 0.35), tx = ax + (bx - ax) * tq, ty = ay + (by - ay) * tq;
+          if (!onScr(hx, hy, 60) && !onScr(tx, ty, 60)) continue;
+          // lit line behind the comet + the comet
+          ctx.globalCompositeOperation = V.light ? 'source-over' : 'lighter';
+          const gr = ctx.createLinearGradient(tx, ty, hx, hy); gr.addColorStop(0, withA(f.col, 0)); gr.addColorStop(1, withA(f.col, 0.9 * f.strength));
+          ctx.strokeStyle = gr; ctx.lineWidth = 2.6 * Math.max(0.7, f.strength); ctx.lineCap = 'round'; ctx.globalAlpha = 1;
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+          const R = 9 * Math.max(0.6, f.strength), rg = ctx.createRadialGradient(hx, hy, 0, hx, hy, R);
+          rg.addColorStop(0, withA('#ffffff', 0.95 * f.strength)); rg.addColorStop(0.3, withA(f.col, 0.8 * f.strength)); rg.addColorStop(1, withA(f.col, 0));
+          ctx.fillStyle = rg; ctx.fillRect(hx - R, hy - R, 2 * R, 2 * R);
+          ctx.globalCompositeOperation = 'source-over';
+          continue;
+        }
+        const n = f.n, x = sx(n.x), y = sy(n.y), r = dotR(n);
+        if (!onScr(x, y, 120)) continue;
+        if (f.kind === 'shock') {
+          // two expanding rings + a big soft flash in the new colour
+          for (const off of [0, 0.22]) { const q = clamp((p - off) / (1 - off), 0, 1); if (!q) continue;
+            ctx.globalAlpha = (1 - q) * 0.9; ctx.strokeStyle = f.col; ctx.lineWidth = 2.5 * (1 - q) + 0.5; ctx.beginPath(); ctx.arc(x, y, r + easeOut(q) * r * 9, 0, 2 * Math.PI); ctx.stroke(); }
+          const R = r * (4 + 6 * easeOut(p)), rg = ctx.createRadialGradient(x, y, 0, x, y, R);
+          rg.addColorStop(0, withA(f.col, 0.75 * (1 - p))); rg.addColorStop(1, withA(f.col, 0));
+          ctx.globalCompositeOperation = V.light ? 'multiply' : 'screen'; ctx.globalAlpha = 1; ctx.fillStyle = rg; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); ctx.globalCompositeOperation = 'source-over';
+        } else if (f.kind === 'arrive' || f.kind === 'risk') {
+          // neighbour lights up briefly (its own colour stays: only the glow and a ring flash)
+          const a = (1 - easeOut(p)) * f.strength, col = f.kind === 'risk' ? V.colors.bad : f.col;
+          const R = r * (3 + 3 * easeOut(p)), rg = ctx.createRadialGradient(x, y, 0, x, y, R);
+          rg.addColorStop(0, withA(col, 0.7 * a)); rg.addColorStop(1, withA(col, 0));
+          ctx.globalCompositeOperation = V.light ? 'multiply' : 'screen'; ctx.globalAlpha = 1; ctx.fillStyle = rg; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = f.kind === 'risk' ? 2 : 1.4; ctx.beginPath(); ctx.arc(x, y, r + 2 + 5 * easeOut(p), 0, 2 * Math.PI); ctx.stroke();
+        } else if (f.kind === 'unlock' || f.kind === 'relock') {
+          const col = f.kind === 'unlock' ? UNL : V.colors.muted;
+          // sparkle rays + rising label
+          const q = easeOut(Math.min(1, p * 1.6)), a = p < 0.7 ? 1 : (1 - p) / 0.3;
+          if (f.kind === 'unlock') { ctx.globalAlpha = a * 0.9; ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+            for (let i = 0; i < 8; i++) { const ang = (i / 8) * 2 * Math.PI + 0.3, r0 = r + 4 + q * 6, r1 = r + 6 + q * 16; ctx.beginPath(); ctx.moveTo(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0); ctx.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1); ctx.stroke(); }
+            const R = r * 6, rg = ctx.createRadialGradient(x, y, 0, x, y, R); rg.addColorStop(0, withA(col, 0.55 * a)); rg.addColorStop(1, withA(col, 0));
+            ctx.globalCompositeOperation = V.light ? 'multiply' : 'screen'; ctx.fillStyle = rg; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); ctx.globalCompositeOperation = 'source-over'; }
+          ctx.globalAlpha = a; ctx.font = '650 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.shadowColor = V.colors.bg; ctx.shadowBlur = 6; ctx.fillStyle = col;
+          const txt = f.kind === 'unlock' ? `✨ ${n.title} unlockable` : `${n.title} locked again`, tw = ctx.measureText(txt).width;
+          ctx.fillText(txt, clamp(x, tw / 2 + 6, V.w - tw / 2 - 6), clamp(y - r - 14 - q * 14 - (f.slot || 0) * 16, 12, V.h - 12)); ctx.shadowBlur = 0;
+        }
+      }
+      ctx.restore();
+    }
+
     // ---------- draw ----------
     function draw() {
       V.dirty = false;
@@ -528,8 +686,16 @@
       const vis = g.dots.filter(visible), visSet = new Set(vis.map((d) => d.id));
       const sel = V.sel && g.cById.get(V.sel), near = new Set();
       if (sel) { near.add(sel.id); for (const e of g.edges) { if (e.a === sel) near.add(e.b.id); if (e.b === sel) near.add(e.a.id); } for (const ch of g.chains) { const ns = [...ch.from, ch.to].map(conceptOf); if (ns.includes(sel)) ns.forEach((n) => near.add(n.id)); } }
-      const alphaOf = (d) => (faded(d) ? 0.12 : 1) * (sel && !near.has(conceptOf(d).id) ? 0.25 : 1);
-      const colOf = (d) => c[STATUS[d.status] || 'muted'];
+      // focus = tap-to-select × search dimming; applies to dots, lines, glow and names alike (course/topic names take
+      // their brightest concept), so a dimmed area really steps back
+      const focusA = (d) => (sel && !near.has(conceptOf(d).id) ? 0.25 : 1) * qAlpha(d);
+      const alphaOf = (d) => (faded(d) ? 0.12 : 1) * focusA(d);
+      const grpA = new Map();
+      if (sel || V.q) for (const n of g.concepts) for (const key of [n.course, n.gk]) grpA.set(key, Math.max(grpA.get(key) || 0, focusA(n)));
+      const now = performance.now();
+      // live: a concept that just changed fades from its old to its new colour (statements follow their concept)
+      const colOf = (d) => { const n = conceptOf(d), base = c[STATUS[n.status] || 'muted'], f = n._fade; if (!f) return base;
+        const p = clamp((now - f.t0) / 900, 0, 1); if (p >= 1) { n._fade = null; return base; } return mixC(c[STATUS[f.from] || 'muted'], base, easeIO(p)); };
       const onScreen = (x, y, m = 40) => x > -m && y > -m && x < V.w + m && y < V.h + m;
 
       // glow (8.12 fix, his feedback): soft light behind every concept in its status colour.
@@ -545,7 +711,7 @@
           const R = dotR(n) * wide, x = sx(n.x), y = sy(n.y); if (!onScreen(x, y, R)) continue;
           const gr = ctx.createRadialGradient(x, y, 0, x, y, R), col = colOf(n);
           gr.addColorStop(0, col); gr.addColorStop(0.45, withA(col, 0.35)); gr.addColorStop(1, withA(col, 0));
-          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' || n.status === '⬛' ? 0.09 : 0.2) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
+          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' || n.status === '⬛' ? 0.09 : 0.2) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1) * focusA(n); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
         }
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
@@ -616,10 +782,12 @@
         ctx.globalAlpha = alphaOf(d) * (d.kind === 's' ? 0.9 : 1); ctx.fillStyle = colOf(d);
         ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
         if (d.kind === 'c' && (d.status === '⬜' || d.status === '⬛')) { ctx.lineWidth = 1; ctx.strokeStyle = c.fg; ctx.globalAlpha *= 0.45; ctx.stroke(); }
+        if (d.kind === 'c' && V.unl.has(d.id)) { ctx.globalAlpha = alphaOf(d) * 0.9; ctx.lineWidth = 1.6; ctx.strokeStyle = UNL; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, 2 * Math.PI); ctx.stroke(); } // ✨ unlockable = locked, every Braucht ≥ 🟡 (computed, never stored)
         if (V.sel === d.id) { ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = c.fg; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
         if (onScreen(x, y, 0)) probe.dots.push([x, y, dotR(d)]);
       }
       ctx.globalAlpha = 1;
+      drawFx(now, sx, sy); // live: pulses travelling along the lines
 
       // labels: exactly one level; fade out fully before the next level fades in
       const ks = levelKs(); let li = 0; for (let i = 1; i < ks.length; i++) if (k >= ks[i]) li = i;
@@ -650,6 +818,7 @@
         return false;
       };
       const forcedIds = new Set([V.hover, V.sel].filter(Boolean));
+      if (V.q && qState().hits.size <= 10) for (const id of qState().hits) forcedIds.add(id); // few matches → their names always show
       // tapped / hovered dot: its own name always shows (a user action, not part of the zoom stages)
       for (const id of forcedIds) {
         const d = g.cById.get(id) || g.sById.get(id); if (!d || !visible(d)) continue;
@@ -660,10 +829,11 @@
         const ctrX = V.w / 2, ctrY = V.h / 2, dist = (x, y) => Math.hypot(x - ctrX, y - ctrY);
         if (level === 'course' || level === 'topic') {
           const items = L.anchors.filter((a) => a.level === level && onScreen(sx(a.x), sy(a.y), 0) && (level === 'course' || g.concepts.some((n) => n.gk === a.key && visible(n))));
-          items.sort((a, b) => b.n - a.n);
-          for (const a of items) for (const f2 of [fs, fs * 0.85, Math.max(10, fs * 0.72)]) if (tryPlace(a.text, sx(a.x), sy(a.y), { fs: f2, weight: level === 'course' ? 700 : 600, color: level === 'course' ? c.fg : c.muted, level, slide: true, spots: [[0, 0], [0, -f2 * 1.4], [0, f2 * 1.4], [0, -f2 * 2.8], [0, f2 * 2.8]] }, la * (V.dim.has(a.key.split('|')[0]) ? 0.25 : 1))) break;
+          const aA = (a) => (V.dim.has(a.key.split('|')[0]) ? 0.25 : 1) * (grpA.get(a.key) ?? 1);
+          items.sort((a, b) => aA(b) - aA(a) || b.n - a.n);
+          for (const a of items) for (const f2 of [fs, fs * 0.85, Math.max(10, fs * 0.72)]) if (tryPlace(a.text, sx(a.x), sy(a.y), { fs: f2, weight: level === 'course' ? 700 : 600, color: level === 'course' ? c.fg : c.muted, level, slide: true, spots: [[0, 0], [0, -f2 * 1.4], [0, f2 * 1.4], [0, -f2 * 2.8], [0, f2 * 2.8]] }, la * aA(a))) break;
         } else if (level === 'concept') {
-          const items = vis.filter((d) => d.kind === 'c' && onScreen(sx(d.x), sy(d.y), 0)).sort((a, b) => dist(sx(a.x), sy(a.y)) - dist(sx(b.x), sy(b.y)));
+          const items = vis.filter((d) => d.kind === 'c' && onScreen(sx(d.x), sy(d.y), 0)).sort((a, b) => focusA(b) - focusA(a) || dist(sx(a.x), sy(a.y)) - dist(sx(b.x), sy(b.y)));
           for (const n of items) { const r = dotR(n) + 2, x = sx(n.x), y = sy(n.y); tryPlace(n.title, x, y, { fs, color: c.fg, level, spots: [[0, r + fs * 0.75], [0, -r - fs * 0.75], [r + 2, 0, 'left'], [-r - 2, 0, 'right']] }, la * alphaOf(n)); }
         } else {
           const items = vis.filter((d) => d.kind === 's' && onScreen(sx(d.x), sy(d.y), 0)).sort((a, b) => dist(sx(a.x), sy(a.y)) - dist(sx(b.x), sy(b.y)));
@@ -676,7 +846,7 @@
       V.last = probe;
     }
     V.draw = draw;
-    V.focus = (id) => { const n = g.cById.get(id); if (!n || !V.cam) return; V.sel = id; const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[ci] * 1.2); V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; mark(); };
+    V.focus = (id) => { const n = g.cById.get(id); if (!n || !V.cam) return; V.sel = id; const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[ci] * 1.2); V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; V.moved = true; mark(); };
     V.restyle = () => { css(); if (!V.L || !V.w) resize(); mark(); };
     V.relayout = relayout;
     // test hooks (tools/graph-check.mjs): show one look at one label level, centred on a busy spot
@@ -753,17 +923,120 @@
     });
   }
 
+  // ---------- live updates while the Graph is on screen (12.12, his ask: no reload, changes ripple through the graph) ----------
+  // Two sources, same diff:
+  //  1. Desktop with the optional local daemon (127.0.0.1:8792): its SSE "change" events name the changed node files
+  //     (≈ 1 s after drill writes a note) → read them via /file, parse, diff. Every 30 s /nodes catches new/deleted nodes
+  //     and anything an event missed. Local files win: an older GitHub head can't "undo" an unpushed change.
+  //  2. Everywhere else (phone): every 30 s, ask GitHub for main's head sha with If-None-Match (304 = no rate-limit cost).
+  //     New head → loadGraph() (dir listings via ETag, only changed blobs download, the rest comes from the gnode2 cache).
+  // Diff: same nodes + same links → status changes animate in place (no relayout, camera stays).
+  //       Nodes/links/texts added or removed → new view; camera, search, selection and the dots' positions are kept.
+  // Hidden (other tab, app in background) → no work; events only mark files dirty, the catch-up runs when it shows again.
+  const LIVE_URL = 'http://127.0.0.1:8792', POLL_MS = 30000;
+  const LIVE = { started: false, local: false, es: null, timer: null, head: null, busy: false, again: false, dirty: new Set() };
+  const shown = () => document.visibilityState === 'visible' && !!view && (document.getElementById('graph')?.getClientRects().length || 0) > 0;
+  const localText = async (path) => { const r = await fetch(`${LIVE_URL}/file?path=${encodeURIComponent(path)}`, { cache: 'no-store' }); return r.ok ? r.text() : null; };
+  async function headSha() {
+    const { token, repo } = LS.get('conn', {}), c = LS.get('graphHead', null), h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.sha' };
+    if (c?.repo === repo && c.etag) h['If-None-Match'] = c.etag;
+    const r = await fetch(`${API}/repos/${repo}/commits/main`, { headers: h, cache: 'no-store' });
+    if (r.status === 304 && c) return c.sha;
+    if (!r.ok) throw new Error('GitHub ' + r.status);
+    const sha = (await r.text()).trim(); LS.set('graphHead', { repo, etag: r.headers.get('ETag'), sha }); return sha;
+  }
+  // everything except status / review info: a difference here needs a new view
+  const shape = (n) => JSON.stringify([n.title, n.course, n.station, n.topic, n.needs, n.claims, n.chains.map((c) => c.raw), n.base]);
+
+  // new graph model → new view that keeps the old one's camera + positions; status changes still animate
+  function rebuild(gNew) {
+    const old = view, diffs = [];
+    for (const n of gNew.concepts) {
+      const o = old.g.cById.get(n.id);
+      if (o && o.status !== n.status) { diffs.push({ id: n.id, from: o.status, to: n.status }); n.status = o.status; for (const st of n.stmts) st.status = o.status; }
+    }
+    G = gNew; loadedFor = DATA?.fetched;
+    view = makeView(document.getElementById('graph'), gNew, old.snap()); window.graphView = view;
+    if (diffs.length) view.applyChanges(diffs);
+  }
+  // fresh = parsed node records (parseNode output) for some nodes; changes → animate, anything structural → rebuild
+  function applyRecords(fresh) {
+    const g = view.g, changes = [];
+    for (const r of fresh) {
+      const n = g.cById.get(r.id);
+      if (!n || shape(n) !== shape(r)) return false;
+      if (r.status !== n.status) changes.push({ id: r.id, from: n.status, to: r.status });
+      Object.assign(n, { last_reviewed: r.last_reviewed, last_score: r.last_score, extra: r.extra });
+    }
+    if (changes.length) view.applyChanges(changes);
+    return true;
+  }
+  async function loadLocal(ids) {
+    const list = await Promise.all(ids.map(async (id) => { const t = await localText(id + '.md'); return t && parseNode(t, id + '.md'); }));
+    return build(list.filter(Boolean));
+  }
+  async function syncLocal() {
+    const r = await fetch(`${LIVE_URL}/nodes`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('lootd ' + r.status);
+    const nodes = await r.json(), g = view.g, ids = new Set(nodes.map((n) => n.id));
+    if (ids.size !== g.concepts.length || g.concepts.some((n) => !ids.has(n.id))) { LIVE.dirty.clear(); return rebuild(await loadLocal([...ids])); }
+    // files the events named + nodes whose status the daemon sees differently (its quick parse only picks suspects;
+    // this file's own parser decides, so a parser difference can't loop)
+    for (const n of nodes) if ((n.status || '').trim() !== g.cById.get(n.id).status) LIVE.dirty.add(n.id + '.md');
+    const files = [...LIVE.dirty]; LIVE.dirty.clear();
+    if (!files.length) return;
+    const recs = (await Promise.all(files.map(async (f) => { const t = await localText(f); return t && parseNode(t, f); }))).filter(Boolean);
+    if (!applyRecords(recs)) rebuild(await loadLocal([...ids]));
+  }
+  async function syncGitHub() {
+    const sha = await headSha();
+    if (LIVE.head && sha !== LIVE.head) {
+      const fresh = await loadGraph(), g = view.g;
+      if (fresh.concepts.length !== g.concepts.length || !applyRecords(fresh.concepts)) rebuild(fresh);
+    }
+    LIVE.head = sha;
+  }
+  async function sync() {
+    if (!shown()) return;
+    if (LIVE.busy) { LIVE.again = true; return; }
+    LIVE.busy = true;
+    try {
+      if (LIVE.local) await syncLocal().catch(() => { LIVE.local = false; }); // daemon gone → GitHub until its stream reopens
+      if (!LIVE.local) await syncGitHub();
+    } catch { /* offline / rate limit: next round */ } finally { LIVE.busy = false; }
+    if (LIVE.again) { LIVE.again = false; sync(); }
+  }
+  function startLive() {
+    if (LIVE.started) return; LIVE.started = true;
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 900);
+    fetch(`${LIVE_URL}/ping`, { cache: 'no-store', signal: ctl.signal }).then((r) => {
+      if (!r.ok) return;
+      LIVE.es = new EventSource(`${LIVE_URL}/events`);
+      LIVE.es.onopen = () => { LIVE.local = true; sync(); };
+      LIVE.es.addEventListener('change', (e) => {
+        let files = []; try { files = JSON.parse(e.data).files || []; } catch { /* keep-alive */ }
+        files.filter((f) => /\/graph\/.*\.md$/.test(f)).forEach((f) => LIVE.dirty.add(f));
+        if (LIVE.dirty.size) sync();
+      });
+    }).catch(() => null);
+    const loop = () => { clearTimeout(LIVE.timer); LIVE.timer = setTimeout(() => { sync(); loop(); }, POLL_MS); };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+    loop();
+  }
+  window.graphLive = { sync, state: LIVE }; // test hook
+
   // ---------- entry (called from renderStudy() in v2.js) ----------
   window.renderGraph = async function () {
     const root = document.getElementById('graph');
     if (typeof d3 === 'undefined') { root.innerHTML = '<p class="status">Graph library missing (vendor/d3-force.min.js).</p>'; return; }
-    if (view && view.g === G && loadedFor === DATA?.fetched) { view.restyle(); return; }
+    if (view && view.g === G && loadedFor === DATA?.fetched) { view.restyle(); setTimeout(sync, 0); return; } // back on screen → catch up
     if (!view) root.innerHTML = '<p class="status">Loading graph…</p>';
     try {
       const g = await getGraph();
       if (!g.concepts.length) { root.innerHTML = '<article class="card"><h2>Graph</h2><p class="sub">No concept nodes yet. They appear once drill writes <code>courses/&lt;Course&gt;/graph/</code> notes.</p></article>'; view = null; return; }
       if (view && view.g === g) { view.restyle(); return; }
-      view = makeView(root, g); window.graphView = view;
+      view = makeView(root, g, view && view.g !== g ? view.snap() : null); window.graphView = view; startLive();
+      LIVE.head = null; setTimeout(sync, 0);
     } catch (e) { root.innerHTML = `<p class="status">Couldn’t load the graph: ${esc(e.message)}</p>`; }
   };
   window.graphThemeChanged = () => view?.restyle();
