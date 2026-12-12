@@ -810,12 +810,15 @@
       if (s.glow) {
         ctx.globalCompositeOperation = V.light ? 'multiply' : 'screen';
         const wide = 7 * (0.8 + 0.2 * Math.sqrt(s.glowStr)), fade = 1;
+        // v2.18.2 (12.12, his ask): claims with their own marker {🔴}/{🟡}/{🟢} glow too, in their own colour, but
+        // smaller (radius factor ×0.75 on top of the smaller claim dot) and weaker (×0.55 opacity) so nodes still stand out; same dimming.
+        // Unmarked claims inherit the node colour and sit inside the node's glow anyway → no glow of their own.
         for (const n of vis) {
-          if (n.kind !== 'c') continue;
-          const R = dotR(n) * wide, x = sx(n.x), y = sy(n.y); if (!onScreen(x, y, R)) continue;
+          const cl = n.kind === 's'; if (cl && !(n.own || n._fade)) continue;
+          const R = dotR(n) * wide * (cl ? 0.75 : 1), x = sx(n.x), y = sy(n.y); if (!onScreen(x, y, R)) continue;
           const gr = ctx.createRadialGradient(x, y, 0, x, y, R), col = colOf(n);
           gr.addColorStop(0, col); gr.addColorStop(0.45, withA(col, 0.35)); gr.addColorStop(1, withA(col, 0));
-          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' || n.status === '⬛' ? 0.09 : 0.2) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1) * focusA(n); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
+          ctx.globalAlpha = Math.min(0.85, (n.status === '⬜' || n.status === '⬛' ? 0.09 : 0.2) * (cl ? 0.55 : 1) * s.glowStr * glowW(col)) * fade * (faded(n) ? 0.2 : 1) * focusA(n); ctx.fillStyle = gr; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
         }
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }

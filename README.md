@@ -25,3 +25,5 @@ While Study → Graph is on screen, status changes appear without a reload: on a
 
 ## Claim status (v2.18)
 v2.18.1: parsed-node cache `GV` 2 → 3 (records parsed by v2.17 after the data push were reused). A statement line may end with its own status before the block id: `- text {🟡} ^k3` (🔴/🟡/🟢; no marker = inherits the concept). Statement dots, the node sheet's list (coloured bullet + "🔴 n · 🟡 n" count) and the statement sheet use it. Live: a marker change fades that dot to the new colour with one small ring pulse (no pulses along the lines) and becomes the persistent "last change" trail; it doesn't rebuild the view.
+
+v2.18.2: statements with their own marker get their own glow (same radial-gradient pass as nodes, radius ×0.75 on top of the smaller claim dot, opacity ×0.55, same search/selection/course dimming); unmarked statements stay glow-less (inside the node glow). ~+0.7 ms/frame headless for 147 marked claims.
