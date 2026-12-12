@@ -4,6 +4,8 @@
 // Four looks (v2 slice 8): web (LearnHarness-like spider web, opens first) · float · rings (tidy tree per course) · tree (bottom-up).
 // Live (v2.16): status changes from the local daemon (desktop) or a 30 s GitHub head poll (phone) animate in place:
 // colour fade, pulses along the links, ✨ unlockable ring. Search dims instead of hiding.
+// v2.17: ▶ jetzt marker on the concept with the newest Verlauf line (+ header chip to jump there); slower pulses whose
+// trail stays softly lit until the next change.
 // Labels: exactly ONE level at any zoom (course → topic → concept → statement), placed greedily so they never overlap
 // or leave the screen. Glow colour = status. Layout = d3-force (vendor/d3-force.min.js, ISC) or fixed geometry; canvas renderer.
 // Ideas from LearnHarness (github.com/amosblomqvist/learnharness), no code from it.
@@ -358,6 +360,10 @@
   const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const LEVEL_PX = { topic: 120, concept: 70, stmt: 40 }; // on-screen gap a level needs before its labels show (× zoom timing)
   const FONT = { course: 16, topic: 13, concept: 12, stmt: 11 };
+  // "currently working on" (v2.17, his ask 12.12): the concept with the newest "## Verlauf" line (drill writes
+  // "- YYYY-MM-DD HH:MM · …"; date-only lines count as 00:00). Older than 6 h → no session running → no marker.
+  const NOW_MAX_AGE = 6 * 3600e3, VTS = /^(\d{4})-(\d{2})-(\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?!\d))?/;
+  const lastTouch = (n) => { let best = 0; for (const l of n.extra?.Verlauf || []) { const m = String(l).match(VTS); if (!m) continue; const t = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime(); if (t > best) best = t; } return best; };
 
   // ---------- view ----------
   // prev = the old view's snap() when the graph model was rebuilt (live update): camera, search, selection, positions stay
@@ -373,7 +379,7 @@
         <button class="icon-btn" data-g="set" aria-label="Graph settings">⚙</button>
       </div>
       <div class="g-chips"></div>
-      <div class="g-stage"><canvas></canvas><div class="g-legend"><span class="bad">●</span> gap <span class="warn">●</span> learned <span class="good">●</span> solid <span class="muted">●</span> open <span style="color:#8fd0ff">◯</span> unlockable</div><div class="g-level"></div></div>`;
+      <div class="g-stage"><canvas></canvas><div class="g-legend"><span class="bad">●</span> gap <span class="warn">●</span> learned <span class="good">●</span> solid <span class="muted">●</span> open <span style="color:#8fd0ff">◯</span> unlockable</div><div class="g-level"></div><div class="g-nows"></div><button class="g-now-chip" hidden></button></div>`;
     const canvas = root.querySelector('canvas'), stage = root.querySelector('.g-stage'), ctx = canvas.getContext('2d');
     const V = { g, L: null, cam: null, w: 0, h: 0, dpr: 1, dirty: false, hover: null, sel: prev?.sel && g.cById.has(prev.sel) ? prev.sel : null, q: norm((prev?.q || '').trim()), dim: new Set(LS.get('graphDim', [])), colors: {}, last: null };
     const css = () => { const st = getComputedStyle(document.documentElement); for (const k of ['bg', 'fg', 'muted', 'line', 'accent', 'good', 'warn', 'bad']) V.colors[k] = st.getPropertyValue('--' + k).trim(); V.glass = document.documentElement.dataset.theme === 'glass'; V.light = (() => { const [r, g2, b] = (V.colors.bg.match(/[0-9a-f]{2}/gi) || ['0', '0', '0']).map((h) => parseInt(h, 16)); return r + g2 + b > 380; })(); };
@@ -488,7 +494,7 @@
       if (V.L.reanchor) V.L.anchors = V.L.reanchor();
       V.L.sp = { ...V.L.sp, concept: spacing(g.concepts), stmt: spacing(g.stmts) };
     }
-    V.snap = () => ({ cam: V.cam && { ...V.cam }, moved: !!V.moved, w: V.w, h: V.h, look: V.L?.look, sel: V.sel, q: root.querySelector('.g-search').value, pos: new Map(g.dots.map((d) => [d.id, [d.x, d.y]])) });
+    V.snap = () => ({ trail: V.trail, cam: V.cam && { ...V.cam }, moved: !!V.moved, w: V.w, h: V.h, look: V.L?.look, sel: V.sel, q: root.querySelector('.g-search').value, pos: new Map(g.dots.map((d) => [d.id, [d.x, d.y]])) });
     new ResizeObserver(resize).observe(stage);
     requestAnimationFrame(resize); V.resize = resize;
 
@@ -575,21 +581,30 @@
     const calcUnl = () => new Set(g.concepts.filter(unlockable).map((n) => n.id));
     V.unl = calcUnl();
     V.fx = [];
+    // trail (v2.17, his ask "keep it there until the next one happens"): what the last change pulsed to stays softly lit
+    // (changed node = ring in its new colour, lines + neighbours it reached = faint highlight) until the next change,
+    // then the old trail fades out while the new one plays. Ids, not objects, so it survives a rebuilt view.
+    // { src: [[id, col]], links: [[aId, bId, col, strength, tOn, dur]], nodes: [[id, col, strength, tOn]] }
+    V.trail = prev?.trail || null; V.oldTrail = null;
+    const TRAIL_OUT = 1600;
     let fxOn = false;
-    const fxLoop = () => { const t = performance.now(); V.fx = V.fx.filter((f) => t < f.t0 + f.dur); draw(); if (V.fx.length || g.concepts.some((n) => n._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
+    const fxLoop = () => { const t = performance.now(); V.fx = V.fx.filter((f) => t < f.t0 + f.dur); if (V.oldTrail && t > V.oldTrail.t0 + TRAIL_OUT) V.oldTrail = null; draw(); if (V.fx.length || V.oldTrail || g.concepts.some((n) => n._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
     const fxKick = () => { if (!fxOn) { fxOn = true; requestAnimationFrame(fxLoop); } };
     const statusCol = (st) => V.colors[STATUS[st] || 'muted'];
 
     // one status change. t = start time (several changes in one poll are staggered by the caller)
     function pulseFrom(n, from, to, t) {
       const up = (RANK[to] ?? 0) > (RANK[from] ?? 0), col = up ? statusCol(to) : V.colors.bad;
-      const before = V.unl;
+      const before = V.unl, tr = V.trail;
       n._fade = { from, t0: t };
-      V.fx.push({ kind: 'shock', n, col, t0: t, dur: 1100 });
-      const HOP = 650, seen = new Set([n.id]), fwd = [];
+      // durations ×2.3 (v2.17, his ask "a little longer so i can see it better")
+      V.fx.push({ kind: 'shock', n, col, t0: t, dur: 2600 });
+      if (tr) tr.src.push([n.id, col]);
+      const HOP = 1500, seen = new Set([n.id]), fwd = [];
       const travel = (a, b, delay, strength, kind) => {
         V.fx.push({ kind: 'travel', a, b, col, t0: t + delay, dur: HOP, strength });
-        V.fx.push({ kind: kind || 'arrive', n: b, col, t0: t + delay + HOP, dur: 1300, strength });
+        V.fx.push({ kind: kind || 'arrive', n: b, col, t0: t + delay + HOP, dur: 3000, strength });
+        if (tr) { tr.links.push([a.id, b.id, col, strength, t + delay, HOP]); tr.nodes.push([b.id, kind === 'risk' ? V.colors.bad : col, strength, t + delay + HOP]); }
       };
       for (const id of g.leadsTo.get(n.id) || []) { const b = g.cById.get(id); if (!b || seen.has(id)) continue; seen.add(id); travel(n, b, 0, 1, up ? 'arrive' : 'risk'); fwd.push(b); }
       if (up) {
@@ -602,18 +617,19 @@
       // ✨ newly unlockable (computed, never stored, docs/loot.md) → burst when the pulse reaches them
       V.unl = calcUnl();
       let slot = 0;
-      for (const id of V.unl) if (!before.has(id)) { const b = g.cById.get(id); V.fx.push({ kind: 'unlock', n: b, t0: t + HOP + slot * 180, dur: 2600, slot: slot++ }); }
-      for (const id of before) if (!V.unl.has(id)) { const b = g.cById.get(id); if (b.status === '⬛') V.fx.push({ kind: 'relock', n: b, t0: t + HOP, dur: 1400 }); }
+      for (const id of V.unl) if (!before.has(id)) { const b = g.cById.get(id); V.fx.push({ kind: 'unlock', n: b, t0: t + HOP + slot * 400, dur: 5200, slot: slot++ }); }
+      for (const id of before) if (!V.unl.has(id)) { const b = g.cById.get(id); if (b.status === '⬛') V.fx.push({ kind: 'relock', n: b, t0: t + HOP, dur: 3000 }); }
       fxKick();
     }
     // called by the live feed: [{ id, from, to }]
     V.applyChanges = (changes) => {
       const t0 = performance.now(), out = [];
+      if (changes.some((ch) => g.cById.has(ch.id))) { if (V.trail) V.oldTrail = { tr: V.trail, t0 }; V.trail = { src: [], links: [], nodes: [] }; }
       changes.forEach((ch, i) => {
         const n = g.cById.get(ch.id); if (!n) return;
         n.status = ch.to; for (const st of n.stmts) st.status = ch.to;
         // cap: the first 12 changes get pulses (staggered), the rest only fade their colour (a big pull can't flood the screen)
-        if (i < 12) pulseFrom(n, ch.from, ch.to, t0 + i * 450); else n._fade = { from: ch.from, t0: t0 + 12 * 450 };
+        if (i < 12) pulseFrom(n, ch.from, ch.to, t0 + i * 1000); else { n._fade = { from: ch.from, t0: t0 + 12 * 1000 }; V.trail.src.push([n.id, statusCol(ch.to)]); }
         out.push({ n, ...ch });
       });
       V.unl = calcUnl(); fxKick();
@@ -675,6 +691,69 @@
       ctx.restore();
     }
 
+    // trail: k = 1 normally, fading 1 → 0 for the old one; a = the dimming (search/selection/course chips) multiplies in
+    function drawTrailLinks(tr, k, now, sx, sy, alphaOf) {
+      ctx.lineCap = 'round';
+      for (const [aId, bId, col, st, tOn, dur] of tr.links) {
+        const a = g.cById.get(aId), b = g.cById.get(bId); if (!a || !b) continue;
+        const on = clamp((now - tOn) / dur, 0, 1); if (!on) continue;
+        const ax = sx(a.x), ay = sy(a.y), bx = sx(b.x), by = sy(b.y), q = easeIO(on);
+        ctx.globalAlpha = 0.5 * Math.max(0.55, st) * k * Math.min(alphaOf(a), alphaOf(b)); ctx.strokeStyle = col; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + (bx - ax) * q, ay + (by - ay) * q); ctx.stroke();
+      }
+    }
+    function drawTrailRings(tr, k, now, sx, sy, alphaOf, dotR) {
+      for (const [id, col, st, tOn] of tr.nodes) {
+        const n = g.cById.get(id); if (!n) continue; const on = clamp((now - tOn) / 600, 0, 1); if (!on) continue;
+        ctx.globalAlpha = 0.6 * Math.max(0.5, st) * on * k * alphaOf(n); ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(sx(n.x), sy(n.y), dotR(n) + 3, 0, 2 * Math.PI); ctx.stroke();
+      }
+      for (const [id, col] of tr.src) {
+        const n = g.cById.get(id); if (!n) continue; const x = sx(n.x), y = sy(n.y), r = dotR(n);
+        ctx.globalAlpha = 0.95 * k * alphaOf(n); ctx.strokeStyle = col; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(x, y, r + 4.5, 0, 2 * Math.PI); ctx.stroke();
+        ctx.globalAlpha = 0.4 * k * alphaOf(n); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r + 8, 0, 2 * Math.PI); ctx.stroke();
+      }
+    }
+
+    // ▶ jetzt: DOM markers over the canvas (the pulse is a CSS animation → no canvas redraw per frame); chip = jump there
+    const nowBox = root.querySelector('.g-nows'), nowChip = root.querySelector('.g-now-chip');
+    V.now = { ids: [], t: 0 }; let nowI = 0, chipW = 0;
+    V.updateNow = () => {
+      let best = 0, ids = [];
+      for (const n of g.concepts) { const t = lastTouch(n); if (!t) continue; if (t > best) { best = t; ids = [n.id]; } else if (t === best) ids.push(n.id); }
+      if (!best || Date.now() - best > NOW_MAX_AGE) ids = [];
+      // tie (several nodes in the same minute): the one that just changed live comes first
+      const live = new Set((V.trail?.src || []).map((x) => x[0])); ids.sort((a, b) => live.has(b) - live.has(a));
+      ids = ids.slice(0, 3);
+      const same = ids.join('|') === V.now.ids.join('|'); V.now = { ids, t: best };
+      if (same) return;
+      nowI = 0;
+      nowBox.innerHTML = ids.map(() => '<div class="g-now"><i></i><span>▶ jetzt</span></div>').join('');
+      nowChip.hidden = !ids.length;
+      if (ids.length) { const n = g.cById.get(ids[0]); nowChip.textContent = `▶ ${n.title}${ids.length > 1 ? ` +${ids.length - 1}` : ''}`;
+        nowChip.title = `Currently working on (last Verlauf ${new Date(best).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}) · tap = jump there`; }
+      chipW = ids.length ? nowChip.offsetWidth : 0;
+      mark();
+    };
+    // tap: centre + zoom to concept level (no selection, so nothing dims); several current nodes → each tap the next one
+    nowChip.addEventListener('click', () => {
+      const ids = V.now.ids; if (!ids.length || !V.cam) return; const n = g.cById.get(ids[nowI++ % ids.length]);
+      const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[Math.max(0, ci)] * 1.2);
+      V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; V.moved = true; mark();
+    });
+    function placeNow(sx, sy, alphaOf, dotR, placed) {
+      const els = nowBox.children;
+      V.now.ids.forEach((id, i) => {
+        const n = g.cById.get(id), el = els[i]; if (!n || !el) return;
+        const x = sx(n.x), y = sy(n.y), r = dotR(n), on = x > -20 && y > -20 && x < V.w + 20 && y < V.h + 20;
+        el.style.display = on ? '' : 'none'; if (!on) return;
+        el.style.transform = `translate(${x}px, ${y}px)`; el.style.setProperty('--r', r + 'px');
+        el.style.opacity = Math.max(0.3, alphaOf(n)); // dimming wins, but stays findable
+        placed.push([x - 26, y - r - 26, x + 26, y - r - 6], [x - r - 7, y - r - 7, x + r + 7, y + r + 2]); // canvas labels keep clear of "▶ jetzt" + the ring (its own name still fits below)
+      });
+    }
+
     // ---------- draw ----------
     function draw() {
       V.dirty = false;
@@ -695,7 +774,7 @@
       const now = performance.now();
       // live: a concept that just changed fades from its old to its new colour (statements follow their concept)
       const colOf = (d) => { const n = conceptOf(d), base = c[STATUS[n.status] || 'muted'], f = n._fade; if (!f) return base;
-        const p = clamp((now - f.t0) / 900, 0, 1); if (p >= 1) { n._fade = null; return base; } return mixC(c[STATUS[f.from] || 'muted'], base, easeIO(p)); };
+        const p = clamp((now - f.t0) / 2200, 0, 1); if (p >= 1) { n._fade = null; return base; } return mixC(c[STATUS[f.from] || 'muted'], base, easeIO(p)); };
       const onScreen = (x, y, m = 40) => x > -m && y > -m && x < V.w + m && y < V.h + m;
 
       // glow (8.12 fix, his feedback): soft light behind every concept in its status colour.
@@ -775,6 +854,9 @@
         seg('j:' + ch.raw, C[3], ...trim(jx, jy, C[0], C[1], 0, C[2] + 1).slice(0, 4));
         ctx.beginPath(); ctx.arc(jx, jy, 1.5, 0, 2 * Math.PI); ctx.fill();
       }
+      // live trail lines (last change + the fading previous one), above the plain lines, under the dots
+      if (V.oldTrail) drawTrailLinks(V.oldTrail.tr, 1 - clamp((now - V.oldTrail.t0) / TRAIL_OUT, 0, 1), now, sx, sy, alphaOf);
+      if (V.trail) drawTrailLinks(V.trail, 1, now, sx, sy, alphaOf);
       // dots
       for (const d of vis) {
         const x = sx(d.x), y = sy(d.y), r = dotR(d) * (V.hover === d.id || V.sel === d.id ? 1.25 : 1);
@@ -786,6 +868,8 @@
         if (V.sel === d.id) { ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = c.fg; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 2 * Math.PI); ctx.stroke(); }
         if (onScreen(x, y, 0)) probe.dots.push([x, y, dotR(d)]);
       }
+      if (V.oldTrail) drawTrailRings(V.oldTrail.tr, 1 - clamp((now - V.oldTrail.t0) / TRAIL_OUT, 0, 1), now, sx, sy, alphaOf, dotR);
+      if (V.trail) drawTrailRings(V.trail, 1, now, sx, sy, alphaOf, dotR);
       ctx.globalAlpha = 1;
       drawFx(now, sx, sy); // live: pulses travelling along the lines
 
@@ -796,6 +880,9 @@
       probe.level = level; probe.ks = ks; probe.z = k / V.cam.kFit;
       root.querySelector('.g-level').textContent = { course: 'Courses', topic: 'Topics', concept: 'Concepts', stmt: 'Statements' }[level];
       const placed = [[0, V.h - 24, 230, V.h], [V.w - 90, 0, V.w, 26]]; // legend (bottom left) + level tag (top right)
+      if (!nowChip.hidden && !chipW) chipW = nowChip.offsetWidth; // first layout may have been off screen
+      if (chipW) placed.push([0, 0, chipW + 14, 32]); // ▶ chip (top left)
+      placeNow(sx, sy, alphaOf, dotR, placed);
       const dotsXY = probe.dots;
       const fs = Math.max(10, FONT[level] * s.labelSize);
       ctx.textBaseline = 'middle';
@@ -848,6 +935,7 @@
     V.draw = draw;
     V.focus = (id) => { const n = g.cById.get(id); if (!n || !V.cam) return; V.sel = id; const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[ci] * 1.2); V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; V.moved = true; mark(); };
     V.restyle = () => { css(); if (!V.L || !V.w) resize(); mark(); };
+    V.updateNow();
     V.relayout = relayout;
     // test hooks (tools/graph-check.mjs): show one look at one label level, centred on a busy spot
     V.test = {
@@ -969,6 +1057,7 @@
       Object.assign(n, { last_reviewed: r.last_reviewed, last_score: r.last_score, extra: r.extra });
     }
     if (changes.length) view.applyChanges(changes);
+    view.updateNow();
     return true;
   }
   async function loadLocal(ids) {
@@ -1003,7 +1092,7 @@
     try {
       if (LIVE.local) await syncLocal().catch(() => { LIVE.local = false; }); // daemon gone → GitHub until its stream reopens
       if (!LIVE.local) await syncGitHub();
-    } catch { /* offline / rate limit: next round */ } finally { LIVE.busy = false; }
+    } catch { /* offline / rate limit: next round */ } finally { LIVE.busy = false; view?.updateNow?.(); }
     if (LIVE.again) { LIVE.again = false; sync(); }
   }
   function startLive() {
