@@ -368,6 +368,10 @@
   // "currently working on" (v2.17, his ask 12.12): the concept with the newest "## Verlauf" line (drill writes
   // "- YYYY-MM-DD HH:MM · …"; date-only lines count as 00:00). Older than 6 h → no session running → no marker.
   const NOW_MAX_AGE = 6 * 3600e3, VTS = /^(\d{4})-(\d{2})-(\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?!\d))?/;
+  // v2.19 (14.12, his ask "one marker"): several nodes with a Verlauf line in the same minute → the file written last wins:
+  // MT = file mtime (ms) from the desktop daemon, TOUCH = when this app saw the node's newest Verlauf line change live
+  // (phone/GitHub mode); neither → alphabetical. Exactly one marker, no "+N".
+  const MT = new Map(), TOUCH = new Map();
   const lastTouch = (n) => { let best = 0; for (const l of n.extra?.Verlauf || []) { const m = String(l).match(VTS); if (!m) continue; const t = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime(); if (t > best) best = t; } return best; };
 
   // ---------- view ----------
@@ -742,27 +746,25 @@
 
     // ▶ jetzt: DOM markers over the canvas (the pulse is a CSS animation → no canvas redraw per frame); chip = jump there
     const nowBox = root.querySelector('.g-nows'), nowChip = root.querySelector('.g-now-chip');
-    V.now = { ids: [], t: 0 }; let nowI = 0, chipW = 0;
+    V.now = { ids: [], t: 0 }; let chipW = 0;
     V.updateNow = () => {
-      let best = 0, ids = [];
-      for (const n of g.concepts) { const t = lastTouch(n); if (!t) continue; if (t > best) { best = t; ids = [n.id]; } else if (t === best) ids.push(n.id); }
-      if (!best || Date.now() - best > NOW_MAX_AGE) ids = [];
-      // tie (several nodes in the same minute): the one that just changed live comes first
-      const live = new Set((V.trail?.src || []).map((x) => x[0])); ids.sort((a, b) => live.has(b) - live.has(a));
-      ids = ids.slice(0, 3);
+      let best = 0, tied = [];
+      for (const n of g.concepts) { const t = lastTouch(n); if (!t) continue; if (t > best) { best = t; tied = [n.id]; } else if (t === best) tied.push(n.id); }
+      const w = (id) => MT.get(id) ?? TOUCH.get(id) ?? 0;
+      const top = tied.reduce((a, b) => (a == null || w(b) > w(a) || (w(b) === w(a) && b < a) ? b : a), null);
+      const ids = !top || Date.now() - best > NOW_MAX_AGE ? [] : [top];
       const same = ids.join('|') === V.now.ids.join('|'); V.now = { ids, t: best };
       if (same) return;
-      nowI = 0;
       nowBox.innerHTML = ids.map(() => '<div class="g-now"><i></i><span>▶ jetzt</span></div>').join('');
       nowChip.hidden = !ids.length;
-      if (ids.length) { const n = g.cById.get(ids[0]); nowChip.textContent = `▶ ${n.title}${ids.length > 1 ? ` +${ids.length - 1}` : ''}`;
+      if (ids.length) { const n = g.cById.get(ids[0]); nowChip.textContent = `▶ ${n.title}`;
         nowChip.title = `Currently working on (last Verlauf ${new Date(best).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}) · tap = jump there`; }
       chipW = ids.length ? nowChip.offsetWidth : 0;
       mark();
     };
-    // tap: centre + zoom to concept level (no selection, so nothing dims); several current nodes → each tap the next one
+    // tap: centre + zoom to concept level (no selection, so nothing dims)
     nowChip.addEventListener('click', () => {
-      const ids = V.now.ids; if (!ids.length || !V.cam) return; const n = g.cById.get(ids[nowI++ % ids.length]);
+      const ids = V.now.ids; if (!ids.length || !V.cam) return; const n = g.cById.get(ids[0]);
       const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[Math.max(0, ci)] * 1.2);
       V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; V.moved = true; mark();
     });
@@ -1045,17 +1047,21 @@
   // ---------- live updates while the Graph is on screen (12.12, his ask: no reload, changes ripple through the graph) ----------
   // Two sources, same diff:
   //  1. Desktop with the optional local daemon (127.0.0.1:8792): its SSE "change" events name the changed node files
-  //     (≈ 1 s after drill writes a note) → read them via /file, parse, diff. Every 30 s /nodes catches new/deleted nodes
-  //     and anything an event missed. Local files win: an older GitHub head can't "undo" an unpushed change.
+  //     (≈ 1 s after drill writes a note) → read them via /file, parse, diff. Every 10 s /nodes (content hash per file)
+  //     catches new/deleted nodes and anything an event missed; the first local sync reads every file whose hash it
+  //     hasn't applied yet (= all after a reload), so local files win over an older GitHub head.
+  //     v2.19 (14.12): a failed local sync no longer drops the app into GitHub mode for good (that froze the graph until a
+  //     reload): local mode = the event stream is open; errors retry, the files stay dirty; fetches time out.
   //  2. Everywhere else (phone): every 30 s, ask GitHub for main's head sha with If-None-Match (304 = no rate-limit cost).
   //     New head → loadGraph() (dir listings via ETag, only changed blobs download, the rest comes from the gnode2 cache).
   // Diff: same nodes + same links → status changes animate in place (no relayout, camera stays).
   //       Nodes/links/texts added or removed → new view; camera, search, selection and the dots' positions are kept.
   // Hidden (other tab, app in background) → no work; events only mark files dirty, the catch-up runs when it shows again.
-  const LIVE_URL = 'http://127.0.0.1:8792', POLL_MS = 30000;
-  const LIVE = { started: false, local: false, es: null, timer: null, head: null, busy: false, again: false, dirty: new Set() };
+  const LIVE_URL = window.LOOTD_URL, POLL_MS = 30000, POLL_LOCAL_MS = 10000;
+  const LIVE = { started: false, local: false, es: null, timer: null, retry: null, head: null, busy: false, again: false, dirty: new Set(), hash: new Map() };
   const shown = () => document.visibilityState === 'visible' && !!view && (document.getElementById('graph')?.getClientRects().length || 0) > 0;
-  const localText = async (path) => { const r = await fetch(`${LIVE_URL}/file?path=${encodeURIComponent(path)}`, { cache: 'no-store' }); return r.ok ? r.text() : null; };
+  const lfetch = (path) => fetch(LIVE_URL + path, { cache: 'no-store', signal: AbortSignal.timeout(8000) }); // a hung request can't block sync forever
+  const localText = async (path) => { const r = await lfetch(`/file?path=${encodeURIComponent(path)}`); if (r.status === 404) return null; if (!r.ok) throw new Error('lootd ' + r.status); return r.text(); };
   async function headSha() {
     const { token, repo } = LS.get('conn', {}), c = LS.get('graphHead', null), h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.sha' };
     if (c?.repo === repo && c.etag) h['If-None-Match'] = c.etag;
@@ -1085,6 +1091,7 @@
     for (const r of fresh) {
       const n = g.cById.get(r.id);
       if (!n || shape(n) !== shape(r)) return false;
+      if (lastTouch(r) > lastTouch(n)) TOUCH.set(r.id, Date.now()); // newest Verlauf line changed live (▶ tie-break without mtimes)
       if (r.status !== n.status) changes.push({ id: r.id, from: n.status, to: r.status });
       // claim: effective status after the node change (an unmarked claim follows its node; that's no claim change)
       for (const c of r.claims) { const st = n.stmts.find((x) => x.cid === c.id), to = c.st || r.status; if (!st) continue;
@@ -1096,22 +1103,33 @@
     view.updateNow();
     return true;
   }
-  async function loadLocal(ids) {
-    const list = await Promise.all(ids.map(async (id) => { const t = await localText(id + '.md'); return t && parseNode(t, id + '.md'); }));
-    return build(list.filter(Boolean));
-  }
   async function syncLocal() {
-    const r = await fetch(`${LIVE_URL}/nodes`, { cache: 'no-store' });
-    if (!r.ok) throw new Error('lootd ' + r.status);
-    const nodes = await r.json(), g = view.g, ids = new Set(nodes.map((n) => n.id));
-    if (ids.size !== g.concepts.length || g.concepts.some((n) => !ids.has(n.id))) { LIVE.dirty.clear(); return rebuild(await loadLocal([...ids])); }
-    // files the events named + nodes whose status the daemon sees differently (its quick parse only picks suspects;
-    // this file's own parser decides, so a parser difference can't loop)
-    for (const n of nodes) if ((n.status || '').trim() !== g.cById.get(n.id).status) LIVE.dirty.add(n.id + '.md');
     const files = [...LIVE.dirty]; LIVE.dirty.clear();
-    if (!files.length) return;
-    const recs = (await Promise.all(files.map(async (f) => { const t = await localText(f); return t && parseNode(t, f); }))).filter(Boolean);
-    if (!applyRecords(recs)) rebuild(await loadLocal([...ids]));
+    try {
+      const r = await lfetch('/nodes');
+      if (!r.ok) throw new Error('lootd ' + r.status);
+      const nodes = await r.json(), g = view.g, ids = new Set(nodes.map((n) => n.id));
+      for (const n of nodes) if (n.mt) MT.set(n.id, n.mt);
+      // files the events named + every file whose content hash differs from the last one applied (= a missed event)
+      const todo = new Set(files.map((f) => f.replace(/\.md$/, '')).filter((id) => ids.has(id)));
+      for (const n of nodes) if (!n.h || LIVE.hash.get(n.id) !== n.h) todo.add(n.id);
+      const structural = ids.size !== g.concepts.length || g.concepts.some((n) => !ids.has(n.id));
+      if (!todo.size && !structural) return;
+      // many files (first sync after a reload, a git pull): one request with all texts instead of one per file
+      let text;
+      if (structural || todo.size > 8) { const rt = await lfetch('/nodes?text=1'); if (!rt.ok) throw new Error('lootd ' + rt.status); text = new Map((await rt.json()).map((n) => [n.id, n])); }
+      const read = async (id) => (text ? text.get(id)?.text ?? null : localText(id + '.md'));
+      const hashOf = (id) => (text ? text.get(id)?.h : nodes.find((n) => n.id === id)?.h);
+      if (structural) {
+        const recs = [...ids].map((id) => { const t = text.get(id)?.text; return t ? parseNode(t, id + '.md') : null; }).filter(Boolean);
+        rebuild(build(recs));
+      } else {
+        const recs = (await Promise.all([...todo].map(async (id) => { const t = await read(id); return t && parseNode(t, id + '.md'); }))).filter(Boolean);
+        if (!applyRecords(recs)) { const all = await Promise.all([...ids].map(async (id) => { const t = await read(id); return t && parseNode(t, id + '.md'); })); rebuild(build(all.filter(Boolean))); }
+      }
+      for (const id of (structural ? ids : todo)) { const h = hashOf(id); if (h) LIVE.hash.set(id, h); }
+      for (const id of [...LIVE.hash.keys()]) if (!ids.has(id)) LIVE.hash.delete(id);
+    } catch (e) { files.forEach((f) => LIVE.dirty.add(f)); throw e; } // keep them for the retry
   }
   async function syncGitHub() {
     const sha = await headSha();
@@ -1126,25 +1144,33 @@
     if (LIVE.busy) { LIVE.again = true; return; }
     LIVE.busy = true;
     try {
-      if (LIVE.local) await syncLocal().catch(() => { LIVE.local = false; }); // daemon gone → GitHub until its stream reopens
-      if (!LIVE.local) await syncGitHub();
+      if (LIVE.local) {
+        // transient error (file mid-write, daemon busy): stay local, retry in 3 s; a closed stream flips to GitHub via onerror
+        await syncLocal().catch(() => { clearTimeout(LIVE.retry); LIVE.retry = setTimeout(sync, 3000); });
+      } else await syncGitHub();
     } catch { /* offline / rate limit: next round */ } finally { LIVE.busy = false; view?.updateNow?.(); }
     if (LIVE.again) { LIVE.again = false; sync(); }
   }
+  function openStream() {
+    LIVE.es?.close();
+    const es = LIVE.es = new EventSource(`${LIVE_URL}/events`);
+    // (re)connected: re-check every file once (events may have been missed while it was down)
+    es.onopen = () => { LIVE.local = true; LIVE.hash.clear(); sync(); };
+    es.onerror = () => { LIVE.local = false; }; // daemon gone → GitHub until the stream reopens (the browser retries; closed → the poll reopens it)
+    es.addEventListener('change', (e) => {
+      let d = {}; try { d = JSON.parse(e.data); } catch { /* keep-alive */ }
+      for (const [id, mt] of Object.entries(d.mt || {})) MT.set(id, mt);
+      (d.files || []).filter((f) => /\/graph\/.*\.md$/.test(f)).forEach((f) => LIVE.dirty.add(f));
+      if (LIVE.dirty.size) sync();
+    });
+  }
   function startLive() {
     if (LIVE.started) return; LIVE.started = true;
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 900);
-    fetch(`${LIVE_URL}/ping`, { cache: 'no-store', signal: ctl.signal }).then((r) => {
-      if (!r.ok) return;
-      LIVE.es = new EventSource(`${LIVE_URL}/events`);
-      LIVE.es.onopen = () => { LIVE.local = true; sync(); };
-      LIVE.es.addEventListener('change', (e) => {
-        let files = []; try { files = JSON.parse(e.data).files || []; } catch { /* keep-alive */ }
-        files.filter((f) => /\/graph\/.*\.md$/.test(f)).forEach((f) => LIVE.dirty.add(f));
-        if (LIVE.dirty.size) sync();
-      });
-    }).catch(() => null);
-    const loop = () => { clearTimeout(LIVE.timer); LIVE.timer = setTimeout(() => { sync(); loop(); }, POLL_MS); };
+    fetch(`${LIVE_URL}/ping`, { cache: 'no-store', signal: AbortSignal.timeout(900) }).then((r) => { if (r.ok) openStream(); }).catch(() => null);
+    const loop = () => {
+      clearTimeout(LIVE.timer);
+      LIVE.timer = setTimeout(() => { if (LIVE.es?.readyState === EventSource.CLOSED) openStream(); sync(); loop(); }, LIVE.local ? POLL_LOCAL_MS : POLL_MS);
+    };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
     loop();
   }

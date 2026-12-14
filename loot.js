@@ -4,7 +4,7 @@
 // on the device); missing → a synthesized "ting". Desktop live mode: a local daemon (127.0.0.1:8792) pushes new
 // ledger rows + node changes (Server-Sent Events) → instant drop label + sound + tree update.
 (() => {
-  const LIVE_URL = 'http://127.0.0.1:8792';
+  const LIVE_URL = window.LOOTD_URL;
   const ORDER = ['normal', 'magic', 'rare', 'exalted', 'unique'];
   const DEF_RAR = {
     normal: { min: 2, label: 'Normal', color: '#c8c8c8', sound: 'normal' }, magic: { min: 5, label: 'Magic', color: '#8888ff', sound: 'magic' },
