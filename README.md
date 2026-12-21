@@ -14,8 +14,8 @@ Versions: the main address is the current app (v2 since 2026-11-12). `v1/` was d
 ## Smoke test (2026-11-25)
 `tools/smoke.sh` = free headless check (no AI): copies the study data, starts the mock GitHub + Chromium at 390 px, clicks every tab + the 🤖 sheet, fails on JS/console errors, overflow or empty tabs; screenshots in `~/snap/chromium/common/stats-smoke/shots`. Runs automatically before every `git push` via `.githooks/pre-push` (`git config core.hooksPath .githooks`, once per machine). Skip once with `--no-verify` only with a reason.
 
-## Loot (v2.14)
-`loot.js`: Freizeit balance, drop labels + sounds, runs, boss readiness and a passive-tree view of the concept graph. All data and the drop sounds live in the user's private data repo (`sounds/loot/*.mp3`, fetched with the token); this repo ships no audio. On a desktop with the optional local daemon (127.0.0.1:8792) the app updates live.
+## Runs + bosses (v2.14, currency removed in v2.20)
+`loot.js`: runs (study sessions), boss (exam) readiness and a passive-tree view of the concept graph. The balance, drop labels, sounds and the "add spent time" sheet are gone. On a desktop with the optional local daemon (127.0.0.1:8792) the app updates live.
 
 ## Live graph (v2.16)
 While Study → Graph is on screen, status changes appear without a reload: on a desktop with the local daemon its change events (≈ 1 s), elsewhere a 30 s check of the data repo's head commit (`If-None-Match`, a 304 costs no rate limit). Changed concepts fade to the new colour and send pulses along their links (forward along "Führt zu", fainter back along "Braucht"/"Ketten"); a locked concept whose prerequisites are all learned gets a light-blue "unlockable" ring. New or removed nodes rebuild the view but keep the camera and positions. Search dims non-matches instead of hiding them; Enter zooms to the matches. `tools/mock-github.py` serves `commits/main` for testing this.
