@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.20'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.21'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -89,7 +89,7 @@ function mdTable(text, after) {
   let t = text || '';
   if (after) { const i = t.indexOf(after); if (i < 0) return []; t = t.slice(i + after.length); const j = t.search(/\n#{1,3} /); if (j >= 0) t = t.slice(0, j); }
   return t.split('\n').filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l))
-    .map((l) => l.replace(/^\||\|\s*$/g, '').split('|').map((c) => c.trim()));
+    .map((l) => l.replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1').replace(/^\||\|\s*$/g, '').split('|').map((c) => c.trim()));
 }
 
 const strip = (s) => s.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
@@ -261,7 +261,7 @@ async function load(range) {
 
   const allDeadlines = mdTable(deadlineText).map((c) => ({ c, m: (c[0] || '').match(/(\d{4}-\d{2}-\d{2})/) }))
     .filter(({ c, m }) => m && c.length >= 5)
-    .map(({ c, m }) => ({ date: m[1], item: strip(c[1]).split(/ · |\(/)[0].trim(), course: strip(c[2]), done: /✅|\bdone\b/.test(c[c.length - 1]) }));
+    .map(({ c, m }) => ({ date: m[1], item: strip(c[1]).split(/ · |\(/)[0].trim(), course: strip(c[2]), effort: strip(c[3]), done: /✅|\bdone\b/.test(c[c.length - 1]) }));
   const deadlines = allDeadlines.filter((d) => d.date >= today && !d.done);
 
   // spending: imported bank rows (CSV), then hand-logged markdown rows dated after the last import
@@ -275,7 +275,8 @@ async function load(range) {
   }
   for (const r of spendLog) if (r.date > lastImport && Number(r.eur)) spends.push({ date: r.date, what: r.what, cat: r.category, eur: Number(r.eur) });
 
-  return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, kitchen: kitchenText || '', homeMd: homeText || '', questions: csv(questionsText), pieces: csv(piecesText), gymNotes: csv(gymNotesText), agentLog: csv(agentLogText), dontAsk: csv(dontAskText), loopStats: (() => { try { return loopStatsText ? JSON.parse(loopStatsText) : null; } catch { return null; } })(), sched, cfg: CFG, fetched: Date.now() };
+  return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, trackerMd: (deadlineText || '').split('\n').filter((l) => /^(## |\|)/.test(l)).map((l) => (l[0] === '|' ? l.split('|').slice(0, 3).join('|') : l)).join('\n'), // only what plan.js needs
+     kitchen: kitchenText || '', homeMd: homeText || '', questions: csv(questionsText), pieces: csv(piecesText), gymNotes: csv(gymNotesText), agentLog: csv(agentLogText), dontAsk: csv(dontAskText), loopStats: (() => { try { return loopStatsText ? JSON.parse(loopStatsText) : null; } catch { return null; } })(), sched, cfg: CFG, fetched: Date.now() };
 }
 
 // ---------- tiny charts ----------

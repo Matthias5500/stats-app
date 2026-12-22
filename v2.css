@@ -195,3 +195,12 @@ body.g-full-on .nav, body.g-full-on nav { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .g-now i::after { animation: none; opacity: 0; } }
 #graph .g-now-chip { position: absolute; left: 8px; top: 6px; max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 12px/1 system-ui, sans-serif; color: #2a0020; background: #ff6bd6; border: 0; border-radius: 999px; z-index: 2; padding: 6px 10px; cursor: pointer; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
 #graph .g-now-chip[hidden] { display: none; }
+
+/* exam card (plan.js, v2.21) */
+.ex-verdict { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+.ex-verdict.good { color: var(--good); } .ex-verdict.warn { color: var(--warn); } .ex-verdict.bad { color: var(--bad); }
+.ex-pace { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.ex-today { margin: 12px 0 4px; font-size: 15px; }
+#exam-card .conn-top small { color: var(--muted); margin-left: 4px; }
+.ex-small { margin-top: 12px; font-size: 14px; } .ex-small summary { color: var(--muted); cursor: pointer; padding: 6px 0; }
+.ex-move { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }

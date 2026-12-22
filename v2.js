@@ -263,6 +263,7 @@ window.renderStudy = function () {
   if (sub === 'graph') { window.renderGraph?.(); return; }
   if (sub === 'tree') { window.renderTree?.($('#ptree')); return; }
   const root = $('#study-over'), ctx = ctxFor(); root.textContent = '';
+  { const ex = window.examCard?.(DATA, CFG.examCard); if (ex) root.appendChild(ex); }
   { const lc = document.createElement('article'); lc.id = 'loot-study'; root.appendChild(lc); window.renderLootCard?.('#loot-study', true); }
   for (const id of ['streak', 'exams']) { const def = CARDS.find((c) => c.id === id); root.appendChild(fullCard(def, run(def, ctx), ctx)); }
   const el = document.createElement('article'); el.className = 'card'; el.id = 'conn-card';
