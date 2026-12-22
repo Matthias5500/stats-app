@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.21'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.22'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -100,8 +100,8 @@ function studyTime(timeFiles, tagsText) {
   for (const r of csv(tagsText)) { tags[r.session] = r.tag || 'study'; course[r.session] = r.course || ''; }
   const bySession = {};
   for (const text of timeFiles) for (const r of csv(text)) {
-    const t = Date.parse(r.ts); if (!r.session || isNaN(t)) continue;
-    (bySession[r.session] ||= []).push([t, r.event]);
+    const t = Date.parse(r.ts); if (isNaN(t)) continue;
+    (bySession[r.session || '?'] ||= []).push([t, r.event]);
   }
   const out = {};
   for (const [sid, evs] of Object.entries(bySession)) {
@@ -116,7 +116,7 @@ function studyTime(timeFiles, tagsText) {
       paused = paused || ev === 'brb';
       const gap = t - evs[i - 1][0];
       if (gap < 20 * 60e3) {
-        const chat = tag === (CFG.chatTag || 'chat');
+        const chat = tag === (CFG.chatTag || 'chat') || (CFG.chatTags || []).includes(tag);
         d[chat ? 'chat' : 'study'] += gap / 60e3;
         if (!chat) (d.courses ||= {})[crs] = (d.courses[crs] || 0) + gap / 60e3;
       }
@@ -940,7 +940,8 @@ async function renderUpdate() {
       <button class="cal-nav" id="upd-next" aria-label="Newer update" ${i >= 0 && i < dates.length - 1 ? '' : 'disabled'}>›</button>
     </div>
     ${stale ? `<p class="stale">No update yet today, this is ${short(u.date)}’s.</p>` : ''}
-    ${u.headline ? `<p class="headline">${md(u.headline)}</p>` : ''}
+    ${u.v === 2 ? window.updateTiles(u, u.date, false) : ''}
+    ${u.headline && u.v !== 2 ? `<p class="headline">${md(u.headline)}</p>` : ''}
     ${(u.sections || []).map((s) => `<article class="card upd">
       <h2>${esc(s.title)}</h2>
       ${s.highlight ? `<p class="focus">${md(s.highlight)}</p>` : ''}
@@ -948,6 +949,7 @@ async function renderUpdate() {
       ${s.items?.length ? `<ul class="list upd-list">${s.items.map(itemHtml).join('')}</ul>` : ''}
       ${(s.groups || []).map((g) => `<h3>${esc(g.label)}</h3><ul class="list upd-list">${(g.items || []).map(itemHtml).join('')}</ul>`).join('')}
     </article>`).join('')}`;
+  window.wireUpdateTiles?.(el);
   const go = (d) => { updShown = d === latest?.date ? null : d; renderUpdate(); };
   $('#upd-prev').addEventListener('click', () => go(dates[i - 1]));
   $('#upd-next').addEventListener('click', () => go(dates[i + 1]));

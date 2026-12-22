@@ -204,3 +204,33 @@ body.g-full-on .nav, body.g-full-on nav { visibility: hidden; }
 #exam-card .conn-top small { color: var(--muted); margin-left: 4px; }
 .ex-small { margin-top: 12px; font-size: 14px; } .ex-small summary { color: var(--muted); cursor: pointer; padding: 6px 0; }
 .ex-move { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
+
+/* daily update tiles (update.js, v2.22) */
+.u-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.u-grid > * { min-width: 0; } .u-grid > .w { grid-column: 1 / -1; }
+.u-t { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); color: var(--fg); text-align: left; font: inherit; }
+.u-l { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.u-n { font-size: 40px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; } .u-n small { font-size: 16px; color: var(--muted); font-weight: 500; }
+.u-e { font-size: 30px; line-height: 1.2; display: flex; gap: 14px; align-items: center; } .u-e i { font-style: normal; font-size: 22px; }
+.u-s { font-size: 13px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.u-arc { width: 100%; max-width: 150px; margin: 0 auto; display: block; } .u-at { font-size: 24px; font-weight: 750; fill: var(--fg); }
+.u-row { display: flex; justify-content: space-between; align-items: baseline; }
+.u-bars { display: flex; align-items: flex-end; gap: 7px; height: 76px; margin-top: 6px; }
+.u-bars i { flex: 1; border-radius: 6px; background: linear-gradient(#22d3ee, #8b5cf6); } .u-bars i.z { background: var(--line); }
+.u-days { display: flex; gap: 7px; } .u-days i { flex: 1; text-align: center; font-style: normal; font-size: 12px; color: var(--muted); }
+.u-week { flex-direction: row; justify-content: space-around; } .u-week > span { display: grid; justify-items: center; gap: 2px; }
+.u-week b { font-size: 25px; font-weight: 400; opacity: .35; } .u-week .on b { opacity: 1; } .u-week i { font-style: normal; font-size: 14px; font-variant-numeric: tabular-nums; }
+.u-week .good, .u-need .good { color: var(--good); } .u-week .bad, .u-need .bad { color: var(--bad); } .u-need .warn { color: var(--warn); }
+.u-hero { background: linear-gradient(120deg, #5b2fd0, #0e7f98); border: 0; color: #fff; gap: 10px; } .u-hero .u-l { color: rgba(255,255,255,.85); }
+.today .u-do, .u-do { background: none; box-shadow: none; }
+.u-do { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-size: 18px; font-weight: 700; text-align: left; opacity: 1; }
+.u-do i { flex: none; width: 26px; height: 26px; border-radius: 9px; border: 2px solid rgba(255,255,255,.8); display: grid; place-content: center; font-style: normal; font-size: 16px; }
+.u-do span { min-width: 0; overflow-wrap: anywhere; } .u-do small { margin-left: auto; flex: none; font-size: 14px; font-weight: 500; }
+.u-do.on span { text-decoration: line-through; opacity: .7; } .u-do.on i { background: #fff; color: #5b2fd0; }
+.u-wait { font-size: 16px; }
+.u-news { display: flex; flex-wrap: wrap; gap: 8px; } .u-news span { flex: 1 1 auto; padding: 10px 12px; border-radius: 14px; font-size: 15px; font-weight: 700; background: var(--card); border: 1px solid var(--line); }
+.u-news .good { color: var(--good); border-color: var(--good); } .u-news .bad { color: var(--bad); border-color: var(--bad); } .u-news .warn { color: var(--warn); border-color: var(--warn); }
+.u-need { display: flex; align-items: center; gap: 10px; font-size: 15px; margin-top: 4px; } .u-need b { font-weight: 400; } .u-need > span { min-width: 0; overflow-wrap: anywhere; } .u-need small { margin-left: auto; flex: none; font-size: 14px; font-weight: 700; }
+.u-big { align-items: center; text-align: center; padding: 20px 14px; border-color: var(--good); } .u-big b { font-size: 56px; line-height: 1.15; font-weight: 400; } .u-big span { font-size: 22px; font-weight: 750; }
+.u-note { margin: 0; font-size: 14px; color: var(--muted); text-align: center; }
+.u-old { display: block; margin: 6px auto 0; padding: 6px 12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; }

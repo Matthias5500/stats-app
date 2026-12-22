@@ -33,20 +33,10 @@ function drawDayHead(k, isToday) {
   $('#back-today')?.addEventListener('click', () => { window.viewDay = null; histDrop('day'); render(); });
 }
 
-function drawUpdateCard(isToday) {
-  const el = $('#upd-card'), u = DATA.update;
-  if (!isToday || !u) { el.innerHTML = ''; return; }
-  const unseen = u.generated && u.generated !== LS.get('seenUpdate', null), stale = u.date !== DATA.today;
-  const at = u.generated ? new Date(u.generated).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: CFG.timezone }) : '';
-  el.innerHTML = `<article class="card upd-mini${unseen ? ' new' : ''}" id="open-upd">
-    <h2>Daily update · ${short(u.date)}${at ? ' ' + at : ''}${unseen ? ' · <span class="good">new</span>' : ''}</h2>
-    <p class="upd-line">${stale ? 'No update yet today. This is the last one.' : md(u.headline || 'Open the update')}</p>
-    <span class="chev">›</span></article>`;
-  $('#open-upd').addEventListener('click', () => {
-    updShown = null;
-    openSheet('Daily update', '<section id="update" class="update"></section>', () => renderUpdate());
-    setTimeout(render, 0);
-  });
+function drawUpdateCard(isToday) { // the daily update as tiles (update.js)
+  const el = $('#upd-card');
+  if (!isToday || !window.drawUpdateTiles) { el.innerHTML = ''; return; }
+  window.drawUpdateTiles(el);
 }
 
 // ---------- tap questions: worked out from the data here, or written by boss into log/questions.csv ----------
