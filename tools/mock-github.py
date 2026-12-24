@@ -12,6 +12,7 @@ from urllib.parse import urlparse, unquote
 ROOT = os.path.abspath(sys.argv[1])
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8791
 PENDING = {}  # tree sha -> [(path, content)]
+COMMITS, HIST = {}, []  # commit sha -> (files, message); shas that reached main
 LOG = []
 
 
@@ -62,6 +63,8 @@ class H(BaseHTTPRequestHandler):
                 return self.out(200, {"object": {"sha": "HEAD"}})
             if p[1] == "commits":
                 return self.out(200, {"tree": {"sha": "TREE"}})
+        if p[0] == "compare":
+            return self.out(200, {"status": "ahead" if p[1].split("...")[0] in HIST else "diverged"})
         if p[0] == "commits":  # head sha of "main" = hash of every file's path + mtime + size (graph live poll)
             h = hashlib.sha1()
             for d, dirs, files in os.walk(ROOT):
@@ -114,17 +117,21 @@ class H(BaseHTTPRequestHandler):
             PENDING[sha] = [(t["path"], t["content"]) for t in b.get("tree", [])]
             return self.out(201, {"sha": sha})
         if p[:2] == ["git", "commits"]:
-            for path, content in PENDING.pop(b.get("tree"), []):
-                full = os.path.normpath(os.path.join(ROOT, path))
-                if full.startswith(ROOT):
-                    os.makedirs(os.path.dirname(full), exist_ok=True)
-                    open(full, "w").write(content)
-            LOG.append({"message": b.get("message")})
-            return self.out(201, {"sha": "HEAD"})
+            sha = hashlib.sha1(json.dumps([b, len(COMMITS)]).encode()).hexdigest()
+            COMMITS[sha] = (PENDING.pop(b.get("tree"), []), b.get("message"))
+            return self.out(201, {"sha": sha})
         self.out(404, {"message": "not found"})
 
     def do_PATCH(self):
-        self.body()
+        sha = self.body().get("sha")
+        files, message = COMMITS.get(sha, ([], None))  # like GitHub: a commit counts once main points at it
+        for path, content in files:
+            full = os.path.normpath(os.path.join(ROOT, path))
+            if full.startswith(ROOT):
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                open(full, "w").write(content)
+        HIST.append(sha)
+        LOG.append({"message": message})
         self.out(200, {"ok": True})
 
 

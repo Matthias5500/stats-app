@@ -84,7 +84,8 @@ async function commitStaged(items) {
     if (!t.ok) throw new Error('GitHub ' + t.status);
     const c = await call('/git/commits', { method: 'POST', body: JSON.stringify({ message, tree: (await t.json()).sha, parents: [parent] }) });
     if (!c.ok) throw new Error('GitHub ' + c.status);
-    const u = await call('/git/refs/heads/main', { method: 'PATCH', body: JSON.stringify({ sha: (await c.json()).sha, force: false }) });
+    const sha = (await c.json()).sha; LS.set('inflight', { sha, ids: items.map((i) => i.id) });
+    const u = await call('/git/refs/heads/main', { method: 'PATCH', body: JSON.stringify({ sha, force: false }) });
     if (u.ok) { Object.keys(byPath).forEach((p) => LS.remove('cache:' + p)); return; }
     if (u.status !== 422 && u.status !== 409) throw new Error('GitHub ' + u.status);
     // main moved in between (a sync from the computer): build again on top of it
@@ -92,16 +93,33 @@ async function commitStaged(items) {
   throw new Error('the repo kept changing, try again');
 }
 
+// Saved items stay in the list, marked `saved`, until fresh data has been loaded (refresh() drops them), so nothing looks unlogged in between.
+const unsaved = () => staged().filter((i) => !i.saved);
+const markSaved = (ids) => { const d = new Set(ids); LS.set('staged', staged().map((x) => (d.has(x.id) ? { ...x, saved: true } : x))); };
+// The answer to the last step can get lost (signal gone, app closed) although GitHub took the commit: look it up before sending anything again.
+async function settleInflight() {
+  const f = LS.get('inflight', null); if (!f) return;
+  const { token, repo } = LS.get('conn', {});
+  const r = await fetch(`${API}/repos/${repo}/compare/${f.sha}...main`, { cache: 'no-store', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
+  if (r.status === 401) throw new Error('auth');
+  if (!r.ok && r.status !== 404) throw new Error('GitHub ' + r.status);
+  if (r.ok && /^(ahead|identical)$/.test((await r.json()).status)) markSaved(f.ids);
+  LS.remove('inflight');
+}
 let saving = false;
 async function saveAll() {
-  const items = staged();
-  if (saving || !items.length) return;
+  if (saving || !unsaved().length) return;
   saving = true; rerender();
+  // one copy of the app at a time (browser tab + installed app share the list)
+  const locked = (fn) => (navigator.locks ? navigator.locks.request('stats-save', fn) : fn());
   try {
-    await commitStaged(items);
-    const done = new Set(items.map((i) => i.id));
-    LS.set('staged', staged().filter((x) => !done.has(x.id)));
-    toast(`Saved ✓ ${items.length} change${items.length === 1 ? '' : 's'}`);
+    const n = unsaved().length;
+    await locked(async () => {
+      await settleInflight();
+      const items = unsaved();
+      if (items.length) { await commitStaged(items); markSaved(items.map((i) => i.id)); LS.remove('inflight'); }
+    });
+    toast(`Saved ✓ ${n} change${n === 1 ? '' : 's'}`);
     saving = false;
     refresh();
   } catch (e) {
@@ -221,7 +239,7 @@ window.renderToday = function () {
   $('#q-more').addEventListener('click', openMore);
 };
 window.renderSavebar = function () {
-  const el = $('#savebar'), items = staged();
+  const el = $('#savebar'), items = unsaved();
   if (!el) return;
   el.innerHTML = items.length ? `<button class="save-pill" id="save-pill">${saving ? 'Saving…' : `💾 Save ${items.length}`}</button>` : '';
   $('#save-pill')?.addEventListener('click', openUnsaved);
@@ -234,7 +252,7 @@ function openMore() {
   });
 }
 function openUnsaved() {
-  const items = staged();
+  const items = unsaved();
   if (!items.length) { closeSheet(); return; }
   openSheet(`Not saved yet · ${items.length}`, `<ul class="list unsaved-list">${items.map((i) => `<li><span>${i.op === 'del' ? '🗑️ undo ' : i.op === 'set' ? '✏️ ' : ''}${esc(i.label)}</span><button class="x" data-unstage="${i.id}" aria-label="Remove">✕</button></li>`).join('')}</ul>
     <button class="primary" id="save-all" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : `Save ${items.length} change${items.length === 1 ? '' : 's'}`}</button>`, (r) => {
@@ -276,7 +294,7 @@ function openNote(kind) {
 
 // ---------- undo saved entries (today + yesterday) ----------
 function openEntries() {
-  const days = [nowKey(), addDays(nowKey(), -1)];
+  const days = [...new Set([nowKey(), addDays(nowKey(), -1), window.viewDay || nowKey()])], dayName = (k) => (k === nowKey() ? 'Today' : k === addDays(nowKey(), -1) ? 'Yesterday' : short(k));
   const pick = (rows) => (rows || []).filter((r) => days.includes(r.date));
   const list = [
     ...pick(DATA.habits).map((r) => ({ kind: 'habits', match: r, label: r.habit === 'asleep' ? `goodnight ${r.value}` : r.habit === 'awake' ? `awake ${r.value}` : /^(mood|energy)$/.test(r.habit) ? `${r.habit} ${r.value}/5` : (r.habit === 'trash' && TRASH[r.value] ? TRASH[r.value] : MOUTH[r.habit] || CHORES[r.habit] || r.habit), marks: r.habit === 'floss' ? { floss: false } : {} })),
@@ -290,8 +308,8 @@ function openEntries() {
   ].map((e) => ({ ...e, day: e.match.date, time: e.match.time || '' })).sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time));
   const queued = staged().filter((i) => i.op === 'del').map((i) => JSON.stringify(i.match));
   openSheet('Undo a saved entry', list.length ? `
-    <p class="sub">Today and yesterday. Undo lands in "Not saved yet" first, Save makes it real.</p>
-    <ul class="list entries">${list.map((e, i) => `<li><span>${e.day === nowKey() ? 'Today' : 'Yesterday'} ${esc(e.time)} · ${esc(e.label)}</span>${queued.includes(JSON.stringify(e.match)) ? '<span>queued</span>' : `<button data-undo="${i}" aria-label="Undo">🗑️</button>`}</li>`).join('')}</ul>`
+    <p class="sub">Today, yesterday and the day you have open.</p>
+    <ul class="list entries">${list.map((e, i) => `<li><span>${dayName(e.day)} ${esc(e.time)} · ${esc(e.label)}</span>${queued.includes(JSON.stringify(e.match)) ? '<span>queued</span>' : `<button data-undo="${i}" aria-label="Undo">🗑️</button>`}</li>`).join('')}</ul>`
     : '<p class="sub">Nothing saved from the app today or yesterday.</p>', (r) => {
     r.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', () => {
       const e = list[Number(b.dataset.undo)];

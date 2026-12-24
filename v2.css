@@ -241,3 +241,5 @@ body.g-full-on .nav, body.g-full-on nav { visibility: hidden; }
 .pic-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; } .pic-g button { padding: 6px 6px 10px; border: 0; color: #eef6f5; } .pic-g span { display: block; font-size: 13px; margin-top: 4px; }
 #pic-day:empty { display: none; }
 .key { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; }
+
+#pages { display: contents; }

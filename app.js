@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.25'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.28'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -292,7 +292,7 @@ function bars(values, { max, min = 0, ref, cls, hollow } = {}) {
   const W = 300, Hh = 60, n = values.length, top = max ?? Math.max(1, ...values.filter((v) => v != null), ref || 0);
   const bw = W / n, y = (v) => Hh - ((v - min) / (top - min)) * (Hh - 4);
   const glass = theme() === 'glass', paint = (c) => (glass && GLASS_PAINT[c]) || c, rx = glass ? Math.min(4, bw * 0.3) : 2;
-  let s = `<svg class="chart" viewBox="0 0 ${W} ${Hh + 10}" preserveAspectRatio="none" role="img">${glass ? GLASS_DEFS : ''}`;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${Hh + 10}" preserveAspectRatio="none" role="img" aria-label="bar chart">${glass ? GLASS_DEFS : ''}`;
   values.forEach((v, i) => {
     const x = i * bw + bw * 0.15, w = Math.max(1, bw * 0.7);
     s += `<rect data-i="${i}" x="${i * bw}" y="0" width="${bw}" height="${Hh}" fill="transparent"/>`;
@@ -327,7 +327,7 @@ function onBar(svg, fn) {
 function sleepChart(nights) {
   const W = 300, Hh = 96, T0 = 20, T1 = 38, n = nights.length, bw = W / n, y = (t) => 4 + ((Math.min(T1, Math.max(T0, t)) - T0) / (T1 - T0)) * (Hh - 8);
   const glass = theme() === 'glass', paint = (c) => (glass && GLASS_PAINT[c]) || c, rx = glass ? Math.min(4, bw * 0.3) : 2;
-  let s = `<svg class="chart sleep-chart" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img">${glass ? GLASS_DEFS : ''}`;
+  let s = `<svg class="chart sleep-chart" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="sleep per night">${glass ? GLASS_DEFS : ''}`;
   for (const t of [20, 24, 28, 32, 36]) s += `<line x1="0" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`;
   nights.forEach((q, i) => {
     const x = i * bw + bw * 0.15, w = Math.max(1, bw * 0.7);
@@ -979,7 +979,7 @@ function showTab(t, fromBack) {
   document.querySelectorAll('.nav button').forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
   for (const k of Object.keys(TABS)) $('#p-' + k).hidden = k !== t;
   $('.range').hidden = t !== 'stats';
-  $('#page-title').textContent = TABS[t];
+  $('#page-title').textContent = TABS[t]; document.title = t === 'today' ? 'Stats' : `${TABS[t]} · Stats`;
   document.body.classList.toggle('graph-on', t === 'study' && LS.get('studySub', 'over') === 'graph');
   window.scrollTo(0, 0);
   render();
@@ -1017,7 +1017,7 @@ function ctxFor() {
   const prev = range === 'all' ? [] : span(addDays(from, -range), addDays(from, -1));
   return { ...DATA, dates, prev };
 }
-const run = (def, ctx) => { try { return def.render(ctx); } catch (e) { return { big: '—', sub: 'couldn’t read this one: ' + esc(e.message) }; } };
+const run = (def, ctx) => { try { const r = def.render(ctx); if (r.chart) r.chart = r.chart.replace('aria-label="bar chart"', `aria-label="${def.title}, bar per day"`); return r; } catch (e) { return { big: '—', sub: 'couldn’t read this one: ' + esc(e.message) }; } };
 
 function fullCard(def, r, ctx) {
   const el = document.createElement('article');
@@ -1164,8 +1164,10 @@ window.openDetail = openDetail;
 async function refresh() {
   if (!LS.get('conn', {}).token) { $('#setup').hidden = false; return; }
   $('#status').textContent = 'Loading…';
+  const landed = new Set(LS.get('staged', []).filter((i) => i.saved).map((i) => i.id)); // already in the repo when this load starts
   try {
     DATA = await load(range === 'all' ? 'all' : Math.max(range, 30));
+    if (landed.size) LS.set('staged', LS.get('staged', []).filter((i) => !landed.has(i.id)));
     LS.set('last', DATA);
     if (!tab) showTab('today');
     $('#status').textContent = 'Updated ' + new Date(DATA.fetched).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · app ' + APP_V;
@@ -1252,7 +1254,7 @@ if ('serviceWorker' in navigator) {
   let reloadPending = false;
   const reloadNow = () => { if (!reloadPending) return; if (!$('#sheet').hidden || !$('#settings').hidden || !$('#setup').hidden) return; reloadPending = false; location.reload(); };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadController) return; reloadPending = true; reloadNow(); });
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+  navigator.serviceWorker.register(/\/next\/(index\.html)?$/.test(location.pathname) ? '../sw.js' : 'sw.js', { updateViaCache: 'none' }).then((reg) => {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => {}); reloadNow(); } });
   }).catch(() => {});
   new MutationObserver(reloadNow).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['hidden'] });

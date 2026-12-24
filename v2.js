@@ -87,13 +87,13 @@ function drawQuestions(isToday) {
     if (q.type === 'scale') return `<div class="scale">${[1, 2, 3, 4, 5].map((n) => `<button data-a="${i}" data-v="${n}">${n}</button>`).join('')}</div>`;
     if (q.type === 'choice') return `<div class="q-row wrap">${q.options.map((o) => `<button data-a="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
     if (q.type === 'ticks') return `<div class="q-row wrap">${q.options.map((o) => `<button data-a="${i}" data-v="${esc(o.v)}">${o.label}</button>`).join('')}</div>`;
-    const input = q.type === 'time' ? '<input type="time">' : q.type === 'amount' ? '<input type="number" inputmode="decimal" step="0.01" placeholder="0.00">' : '<input type="text" placeholder="short answer">';
+    const al = `aria-label="${esc(q.text)}"`, input = q.type === 'time' ? `<input type="time" ${al}>` : q.type === 'amount' ? `<input type="number" inputmode="decimal" step="0.01" placeholder="0.00" ${al}>` : `<input type="text" placeholder="short answer" ${al}>`;
     return `<div class="q-row">${input}<button class="primary small" data-ok="${i}">OK</button></div>`;
   };
   const forget = (q) => LS.set('qdismiss', { ...LS.get('qdismiss', {}), [q.id]: 'never' });
   const TYPEABLE = ['yesno', 'scale', 'choice', 'time', 'amount']; // "✎ type" swaps the controls for a free-text field
   const typeLink = (q, i) => TYPEABLE.includes(q.type) ? `<button class="q-type" data-type="${i}">✎ type</button>` : '';
-  el.innerHTML = `<h3 class="sec-h">Questions <small>${qs.length}</small></h3>` + qs.map((q, i) => `<article class="card q-card" data-q="${i}">
+  el.innerHTML = `<h2 class="sec-h">Questions <small>${qs.length}</small></h2>` + qs.map((q, i) => `<article class="card q-card" data-q="${i}">
     <div class="q-top"><p>${q.from === 'boss' ? '<span class="q-from">boss</span> ' : ''}${esc(q.text)}</p><button class="x" data-skip="${i}" aria-label="Not now">${q.skip ? esc(q.skip) : '✕'}</button></div>${ctl(q, i)}${typeLink(q, i)}</article>`).join('');
   el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => qs[Number(b.dataset.a)].answer(b.dataset.v)));
   const onOk = (b) => b.addEventListener('click', () => {
@@ -286,11 +286,11 @@ window.renderNotes = function () {
   const list = all.filter((n) => (show === 'active' ? noteState(n) !== 'done' : noteState(n) === show));
   const where = (n) => n.done.replace(/^✅\s*/, '').replace(/^\d{4}-\d{2}-\d{2}\s*→\s*/, '');
   root.innerHTML = `
-    <div class="note-new"><textarea id="nb-text" rows="3" placeholder="Dump it here…"></textarea><button class="primary" id="nb-add">Add</button></div>
+    <div class="note-new"><textarea id="nb-text" rows="3" aria-label="New note" placeholder="Dump it here…"></textarea><button class="primary" id="nb-add">Add</button></div>
     <div class="seg seg-4 note-filter">${[['active', `Active ${count('open') + count('parked')}`], ['open', `🟡 ${count('open')}`], ['parked', `🔵 ${count('parked')}`], ['done', `✅ ${count('done')}`]].map(([k, l]) => `<button data-f="${k}" class="${k === show ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="sub">🟡 open, boss hasn’t seen it · 🔵 parked, boss filed it (line below says where) · ✅ resolved</p>
     <div class="board">${list.map((n, i) => { const st = noteState(n);
-      return `<article class="note ${st}" data-n="${i}"><p class="n-text">${esc(n.text)}</p>
+      return `<article class="note ${st}" data-n="${i}" tabindex="0"><p class="n-text">${esc(n.text)}</p>
         ${st !== 'open' ? `<p class="n-where">${st === 'done' ? '✅' : '🔵'} ${esc(where(n)) || 'filed'}</p>` : ''}
         <div class="n-foot"><small>${short(n.date)} ${esc(n.time)}${n.unsaved ? ' · not saved yet' : ''}</small>${n._orig && st !== 'done' ? `<button class="n-ok" data-ok="${i}" aria-label="Resolved">✓</button>` : ''}</div></article>`; }).join('') || '<p class="sub pad">Nothing here.</p>'}</div>`;
   $('#nb-add').addEventListener('click', () => {
@@ -305,6 +305,7 @@ window.renderNotes = function () {
     const n = list[Number(b.dataset.ok)];
     stage({ kind: 'notes', op: 'set', match: key(n), set: { text: n.text, done: '✅ ' + (n.done || nowKey()) }, label: `resolved: ${n.text.slice(0, 30)}` });
   }));
+  root.querySelectorAll('.note').forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) el.click(); }));
   root.querySelectorAll('.note').forEach((el) => el.addEventListener('click', () => {
     const n = list[Number(el.dataset.n)];
     if (!n._orig) { toast('Save it first, then you can edit it'); return; }

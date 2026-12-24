@@ -51,3 +51,17 @@ Also: mood and energy side by side in one chart (`pairBars`), the food sheet lis
 ## Fixes after an independent review (v2.25)
 Both looks: a page left open over 04:00 loads the new day · a ticked focus item can be undone (＋ → Undo) · the spend rule also needs a shared word, so two different €3 purchases both count · `pics.js` copies only known shapes and attributes (allowlist) · the newest started picture set is shown, the gallery shows all.
 Preview: study blocks no longer get lost when sessions overlap (sort, then join) · wheel icons stay within 25 min of their time (outer lane, inner lane, then a number) · tap the wheel = the day as a list · study after midnight sits on a thin outer ring · graph uses the full height · trail shows exams, smaller things behind one button · Home sorted by most overdue · Esc closes sheets · offline copy via the root `sw.js`.
+
+## Accessibility pass (v2.26)
+Both looks, checked with axe-core: every input and chart has a label, one `<main>`, page title per tab, notes open with Enter, `/next/` no longer asks for a missing `sw.js`. Preview: the day wheel works from the keyboard, focus returns to where a sheet was opened.
+
+## Preview: practical Today + seasons (v2.27)
+Built from what the app was used for in two months (answers, up, teeth, mood, goodnight), only in `/next/`:
+- `next/today.js`: **one button for the moment** ("I'm up" 04–13, "Close the day" from 20), one line when yesterday has gaps ("Fill in", also on any past day up to 3 weeks back, saved without a clock time) · **one text box** for everything else (a `dump` note, boss files it) · the 4 most used buttons of the last 30 days, the rest behind ＋ · **saves by itself** 8 s after the last change, never while a sheet is open or he's typing; offline it stays on the phone and tries again.
+- No more generated cards for sleep, up, teeth, mood, energy: the button and the day sheet cover them. Questions from boss still show.
+- 4 tabs (Notes opens from Today, the agent log from ⚙). News + last 7 days sit in one fold.
+- `next/season.js`: a mountain ridge at the foot of Today. 1 Dec – 6 Jan snow and a lit tree, 31 Dec – 1 Jan fireworks (tap for more), 25 – 31 Oct Halloween, otherwise plain. `?season=ny` previews one. Emojis become drawn icons (not in notes, not the status colours).
+
+## Saving can't double or lose entries (v2.28)
+From an independent review, `log.js`, both looks: before anything is sent again the app checks whether GitHub already took the last commit (`inflight` + compare) · one open copy saves at a time (`navigator.locks`) · saved entries stay visible until fresh data is loaded (`saved` mark, dropped in `refresh()`) · Undo also lists the day that's open.
+Preview: failed saves retry after 30 s … 5 min · a background redraw waits while there's typed text on the page · the big button follows the clock · up and asleep times can be corrected in the day sheet, nothing is prefilled · `tools/ui-check.sh` = axe + Lighthouse.

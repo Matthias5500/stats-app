@@ -89,7 +89,7 @@
     const say = [slept != null && `slept ${slept} hours`, study >= 1 && `studied ${nice(study)}`].filter(Boolean).join(', ') || 'nothing on it yet';
     const row = (id, area, val, label, off) => `<button class="w-r${off ? ' off' : ''}" data-open="${id}" style="--a:${AREA[area]}"><b>${val}</b><span>${label}</span></button>`;
     const food = d.meals ? `${Math.round(d.protein)} g` : '–', m = mouthCount(d);
-    $('#wheel').innerHTML = `<div class="wheel"><svg viewBox="0 0 220 220" role="img" aria-label="Day wheel: ${say}">${ticks}${lab}
+    $('#wheel').innerHTML = `<div class="wheel"><svg viewBox="0 0 220 220" role="button" tabindex="0" aria-label="Day wheel: ${say}. Open as a list">${ticks}${lab}
         <circle cx="110" cy="110" r="83" class="wtrack"/>
         ${from != null && to != null ? `<path d="${arc(from, to, 83)}" class="ws"/>` : from != null ? `<path d="${arc(from, (from + 0.35) % 24, 83)}" class="ws"/>` : ''}
         ${sched.map((i) => `<path d="${arc(hm(i.start), hm(i.end), 83)}" class="wplan k-${esc(i.kind || 'other')}"/>`).join('')}
@@ -100,6 +100,7 @@
         ${row('protein', 'body', food, `of ${PROTEIN_GOAL()} g protein`, !d.meals)}
         ${k < MOUTH_START() ? '' : row('mouth', 'habits', `${m}/3`, 'teeth', !m)}</div></div>`;
     wire($('#wheel'));
+    $('#wheel svg').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.dispatchEvent(new Event('click')); } });
     $('#wheel svg').addEventListener('click', () => { // tap the wheel = the same day as a list
       const at = (h) => fmtClock(h), L = [...(from != null ? [[from, 'night', 'sleep', to != null ? `slept until ${at(to)}` : 'fell asleep', -1]] : []), ...S.map(([a, b]) => [a, 'study', 'study', `studied until ${at(b)}`]), ...dayEvents(k).map((e) => e)]
         .sort((a, b) => (a[4] || (a[0] + 20) % 24) - (b[4] || (b[0] + 20) % 24));
@@ -171,14 +172,14 @@
   window.updateTiles = (u, k) => `<div class="old-u">${bigHtml(u)}${focusHtml(u, k, false)}${newsHtml(u)}${weekHtml(k)}${needsHtml(u)}${u.note ? `<p class="n-note">${md(u.note)}</p>` : ''}</div>`;
   window.wireUpdateTiles = wire;
 
-  function drawToday2(isToday) {
+  function drawToday2(isToday, k0) {
     const top = $('#upd-card'), low = $('#tiles'), u = DATA.update, k = DATA.today;
-    if (!isToday) { top.innerHTML = ''; low.innerHTML = ''; return; }
+    if (!isToday) { low.innerHTML = ''; top.innerHTML = k0 && k0 >= addDays(k, -21) ? `<button class="mo-fill">Fill in this day</button>` : ''; top.querySelector('.mo-fill')?.addEventListener('click', () => window.openDay(k0)); return; }
     const fresh = u && u.v === 2 && u.date === k;
-    top.innerHTML = fresh ? bigHtml(u) + focusHtml(u, k, true) + newsHtml(u) : '<p class="n-wait">Fresh update comes at about 7:00</p>';
-    low.innerHTML = (fresh ? needsHtml(u) : '') + weekHtml(k) + (fresh && u.note ? `<p class="n-note">${md(u.note)}</p>` : '') + (DATA.updateDates?.length ? '<button class="linkish" id="u-old">Older updates</button>' : '');
+    top.innerHTML = fresh ? bigHtml(u) + focusHtml(u, k, true) + needsHtml(u) : hourNow() >= 4 && hourNow() < 8 ? '<p class="n-wait">Fresh update comes at about 7:00</p>' : '';
+    low.innerHTML = `<details class="fold" ${LS.get('foldWeek', false) ? 'open' : ''}><summary>News and last 7 days</summary>${fresh ? newsHtml(u) : ''}${weekHtml(k)}</details>` + (fresh && u.note ? `<p class="n-note">${md(u.note)}</p>` : '') + (DATA.updateDates?.length ? '<button class="linkish" id="u-old">Older updates</button>' : '');
     if (u?.generated) LS.set('seenUpdate', u.generated);
-    wire(top); wire(low);
+    wire(top); wire(low); low.querySelector('.fold').addEventListener('toggle', (e) => LS.set('foldWeek', e.target.open));
     top.querySelectorAll('[data-tick]').forEach((b) => b.addEventListener('click', () => { const x = u.focus[Number(b.dataset.tick)];
       navigator.vibrate?.(12);
       stage({ kind: 'notes', op: 'add', rows: [[k, clock(Date.now()), 'done', x.text, '✅ ticked in the app']], label: `✓ ${x.text.replace(/\*\*/g, '').slice(0, 40)}` }); }));
@@ -186,6 +187,9 @@
   }
   // questions: one card at a time, "all" shows the rest
   let allQ = false;
+  // sleep, up, mood, energy, teeth: the button on top and the day sheet cover them ("only want real questions here")
+  const qs0 = questions;
+  questions = () => qs0().filter((q) => !/^(sleep|awake|mood|energy|mouth|brush|floss|teeth)/.test(q.id));
   const drawQ = drawQuestions;
   drawQuestions = function (isToday) {
     drawQ(isToday);
@@ -199,11 +203,12 @@
   drawSched = function (k, isToday) { // no schedule and no deadline → no empty card
     sched0(k, isToday);
     const el = $('#sched'); if (isToday && !el.querySelector('.sched-list, .list')) el.innerHTML = '';
+    else if (isToday && !el.querySelector('.sched-list')) el.querySelectorAll('.sub, h2, h3').forEach((x) => { if (/^(No schedule|Schedule)/.test(x.textContent.trim())) x.remove(); });
   };
   window.renderTodayPage = function () {
     if (!DATA || !CFG.files) return;
     const today = DATA.today, k = window.viewDay || today, isToday = k === today;
-    drawDayHead(k, isToday); drawWheel(k, isToday); drawToday2(isToday); drawQuestions(isToday); drawSched(k, isToday); window.drawPicture?.($('#pic-day'), k);
+    drawDayHead(k, isToday); drawWheel(k, isToday); drawToday2(isToday, k); window.drawSeason?.($('#season'), today); drawQuestions(isToday); drawSched(k, isToday); window.drawPicture?.($('#pic-day'), k);
     const lt = $('#loot-today'); lt.hidden = !isToday; if (isToday) window.renderLootCard?.('#loot-today', false);
     $('#today').hidden = !isToday; if (isToday) window.renderToday();
     const body = $('#day-body'); body.innerHTML = isToday && !Object.keys(DATA.days[k] || {}).length ? '' : dayBody(k, isToday); wire(body);
@@ -225,7 +230,7 @@
       for (const id of ids) {
         const def = CARDS.find((c) => c.id === id), r = run(def, ctx);
         if (mode === 'full' || (mode === 'tiles' && big.has(id))) { grid = null; const c = fullCard(def, r, ctx); c.style.setProperty('--accent', AREA_OF(id)); box.appendChild(c); continue; }
-        const el = document.createElement('article'); el.dataset.id = id; el.style.setProperty('--accent', AREA_OF(id)); el.tabIndex = 0; el.setAttribute('role', 'button');
+        const el = document.createElement('div'); el.dataset.id = id; el.style.setProperty('--accent', AREA_OF(id)); el.tabIndex = 0; el.setAttribute('role', 'button');
         if (mode === 'tiles') {
           if (!grid) { grid = document.createElement('div'); grid.className = 'tiles'; box.appendChild(grid); }
           el.className = 'tile'; el.innerHTML = `<h2>${def.title}</h2><div class="big">${r.big}<small>${r.unit || ''}</small></div>${r.chart || ''}`; grid.appendChild(el);
@@ -240,6 +245,7 @@
   render = function () {
     document.body.dataset.page = tab || 'today'; // not data-tab: the shared code finds the nav buttons by [data-tab]
     if (!DATA) return;
+    if (window.holdDraw?.()) return;
     if (tab === 'stats') { window.renderSavebar?.(); renderStats(); return; }
     render0();
   };
@@ -311,15 +317,16 @@
 
   // ---------- sheets take the colour of their area ----------
   const open0 = openSheet;
-  openSheet = function (title, html, w) { sheet().style.removeProperty('--accent'); open0(title, html, w); sheet().scrollTop = 0; if (!sheet().contains(document.activeElement)) { const c = sheet().querySelector('[data-close]'); c?.focus({ preventScroll: true, focusVisible: false }); } };
+  let opener = null; // the focus goes back to where the sheet was opened from
+  const close0 = closeSheet;
+  closeSheet = function () { close0(); if (opener?.isConnected) opener.focus({ preventScroll: true }); opener = null; };
+  openSheet = function (title, html, w) { if (sheet().hidden) opener = document.activeElement === document.body ? null : document.activeElement; sheet().style.removeProperty('--accent'); open0(title, html, w); sheet().scrollTop = 0; if (!sheet().contains(document.activeElement)) { const c = sheet().querySelector('[data-close]'); c?.focus({ preventScroll: true, focusVisible: false }); } };
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet().hidden) closeSheet(); });
   const detail0 = openDetail;
   openDetail = function (id) { detail0(id); sheet().style.setProperty('--accent', AREA_OF(id)); };
   window.openDetail = openDetail;
 
-  // offline copy + new versions: the worker lives one folder up
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { updateViaCache: 'none' }).then((r) => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
-
+  $('#s-agent').addEventListener('click', () => { $('#close-settings').click(); $('#open-agent').click(); });
   document.documentElement.classList.remove('boot');
   if (tab) showTab(tab, true); else render();
 })();
