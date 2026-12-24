@@ -19,6 +19,7 @@
   for (const b of BUTTONS) if (B_ICO[b.id]) b.icon = ico(B_ICO[b.id]);
 
   // ---------- study blocks with their clock times (same rules as studyTime() in app.js: gaps under 20 min, no chat/update sessions) ----------
+  const sc = (n) => `hsl(${Math.round((Math.min(10, Math.max(1, Number(n))) - 1) / 9 * 125)} 80% 62%)`; // day rating, bright enough for this ground
   let segFor = null, segs = {};
   function studySegs(k) {
     if (segFor !== DATA.fetched) {
@@ -41,10 +42,11 @@
           if (paused && (ev === 'prompt' || ev === 'brb')) { paused = ev === 'brb'; return; }
           paused = paused || ev === 'brb';
           const from = evs[i - 1][0]; if (t - from >= 20 * 60e3) return;
-          const l = (segs[dayKey(t)] ||= []), last = l[l.length - 1];
-          if (last && from - last[1] < 6e4) last[1] = t; else l.push([from, t]);
+          (segs[dayKey(t)] ||= []).push([from, t]);
         });
       }
+      // sessions can overlap or come in any order: sort first, then join what touches
+      for (const k of Object.keys(segs)) segs[k] = segs[k].sort((a, b) => a[0] - b[0]).reduce((l, [a, b]) => { const p = l[l.length - 1]; if (p && a - p[1] < 6e4) p[1] = Math.max(p[1], b); else l.push([a, b]); return l; }, []);
     }
     return (segs[k] || []).filter(([a, b]) => b - a > 60e3).map(([a, b]) => [hm(clock(a)), hm(clock(b))]);
   }
@@ -67,18 +69,23 @@
   }
   function drawWheel(k, isToday) {
     const d = isToday ? { ...(DATA.days[k] || {}), ...todayView() } : DATA.days[k] || {}, prev = DATA.days[addDays(k, -1)] || {};
-    const slept = nightOf(k), from = hm(prev.asleep), to = hm(d.awake), S = studySegs(k), now = hm(hhmm());
+    const from = hm(prev.asleep), to = hm(d.awake), len = from != null && to != null ? (to - from + 24) % 24 : null, slept = len && len < 16 ? Math.round(len * 10) / 10 : null, S = studySegs(k), now = hm(hhmm());
     const sched = DATA.sched?.date === k ? (DATA.sched.items || []).filter((i) => i.start && i.end) : [];
     const ticks = Array.from({ length: 24 }, (_, h) => { const [x, y] = pt(h, 101), [X, Y] = pt(h, h % 6 ? 98.5 : 95.5); return `<path d="M${x} ${y}L${X} ${Y}" class="wt${h % 6 ? '' : ' q'}"/>`; }).join('');
     const lab = [[6, '6'], [12, '12'], [18, '18'], [0, '0']].map(([h, t]) => { const [x, y] = pt(h, 107); return `<text x="${x}" y="${y + 3.4}" class="wl">${t}</text>`; }).join('');
-    // dots: neighbours push each other apart until every icon is readable (at most a bit off their real time)
-    const ev = dayEvents(k), at = ev.map(([h]) => (h + 20) % 24), GAP = 1.06; // 0 = 04:00
-    for (let n = 0; n < 60; n++) for (let i = 1; i < at.length; i++) { const d = GAP - (at[i] - at[i - 1]); if (d > 0.001) { at[i - 1] -= d / 2; at[i] += d / 2; } }
-    const dots = ev.map(([, ic, area, name], i) => {
-      const [x, y] = pt((at[i] + 4 + 24) % 24, 62); return `<g class="wd" style="--a:${AREA[area]}" transform="translate(${x} ${y})"><title>${esc(name)}</title><circle r="7.6"/><g transform="translate(-4.8 -4.8) scale(.4)">${window.ICONS[ic]}</g></g>`; }).join('');
+    // dots stay within 25 min of their real time: outer lane, then inner lane, and what still doesn't fit becomes a "+2"
+    const LANE = [[62, 1.06], [44.5, 1.45]], put = [[], []], more = [];
+    for (const [h, ic, area, name] of dayEvents(k)) {
+      const t = (h + 20) % 24; let done = false;
+      for (const [l, [, gap]] of LANE.entries()) { const last = put[l][put[l].length - 1], at = Math.max(t, last ? last.at + gap : -1); if (at - t <= 0.42) { put[l].push({ at, ic, area, name }); done = true; break; } }
+      if (!done) { const near = put[1][put[1].length - 1]; near.n = (near.n || 1) + 1; near.name += ', ' + name; }
+    }
+    const dots = put.flatMap((l, i) => l.map((e) => ({ ...e, r: LANE[i][0] }))).map(({ at, ic, area, name, n, r }) => {
+      const [x, y] = pt((at + 4) % 24, r); if (n) return `<g class="wd many" transform="translate(${x} ${y})"><title>${esc(name)}</title><circle r="7.6"/><text y="3.6">${n}</text></g>`;
+      return `<g class="wd" style="--a:${AREA[area]}" transform="translate(${x} ${y})"><title>${esc(name)}</title><circle r="7.6"/><g transform="translate(-4.8 -4.8) scale(.4)">${window.ICONS[ic]}</g></g>`; }).join('');
     const [nx, ny] = pt(now, 95), [mx, my] = pt(now, 71);
     const study = isToday ? d.study || 0 : (DATA.days[k]?.study || 0);
-    const mid = isToday ? `<text x="110" y="121" class="wn" id="w-now">${hhmm()}</text>` : d.score != null ? `<text x="110" y="121" class="wn" style="fill:${scoreColor(d.score)}">${d.score}</text>` : '';
+    const mid = isToday ? `<text x="110" y="121" class="wn" id="w-now">${hhmm()}</text>${d.score != null ? `<text x="110" y="138" class="wl" style="fill:${sc(d.score)};font-size:12px">${d.score}/10</text>` : ''}` : d.score != null ? `<text x="110" y="121" class="wn" style="fill:${sc(d.score)}">${d.score}</text>` : '';
     const say = [slept != null && `slept ${slept} hours`, study >= 1 && `studied ${nice(study)}`].filter(Boolean).join(', ') || 'nothing on it yet';
     const row = (id, area, val, label, off) => `<button class="w-r${off ? ' off' : ''}" data-open="${id}" style="--a:${AREA[area]}"><b>${val}</b><span>${label}</span></button>`;
     const food = d.meals ? `${Math.round(d.protein)} g` : '–', m = mouthCount(d);
@@ -86,13 +93,18 @@
         <circle cx="110" cy="110" r="83" class="wtrack"/>
         ${from != null && to != null ? `<path d="${arc(from, to, 83)}" class="ws"/>` : from != null ? `<path d="${arc(from, (from + 0.35) % 24, 83)}" class="ws"/>` : ''}
         ${sched.map((i) => `<path d="${arc(hm(i.start), hm(i.end), 83)}" class="wplan k-${esc(i.kind || 'other')}"/>`).join('')}
-        ${S.map(([a, b]) => `<path d="${arc(a, Math.abs(b - a) < 0.12 ? a + 0.12 : b, 83)}" class="wst"/>`).join('')}
+        ${S.map(([a, b]) => { const e = Math.abs(b - a) < 0.12 ? a + 0.12 : b; return `<path d="${arc(a, e, a < 4 ? 97 : 83)}" class="wst${a < 4 ? ' late' : ''}"/>`; }).join('')}
         ${dots}${isToday ? `<path id="w-hand" d="M${nx} ${ny}L${mx} ${my}" class="wh"/>` : ''}${mid}</svg>
-      <div class="w-side">${row('sleep', 'sleep', slept != null ? `${slept} h` : prev.asleep ? prev.asleep : '–', slept != null ? 'slept' : prev.asleep ? 'fell asleep' : 'sleep', slept == null && !prev.asleep)}
+      <div class="w-side">${row('sleep', 'sleep', slept != null ? `${slept} h` : prev.asleep ? prev.asleep : '–', slept != null ? `${esc(prev.asleep)}–${esc(d.awake)}` : prev.asleep ? 'fell asleep' : 'sleep', slept == null && !prev.asleep)}
         ${row('study', 'study', study >= 1 ? nice(study) : '–', 'studied', study < 1)}
-        ${row('protein', 'body', food, 'protein', !d.meals)}
-        ${row('mouth', 'habits', `${m}/3`, 'teeth', !m)}</div></div>`;
+        ${row('protein', 'body', food, `of ${PROTEIN_GOAL()} g protein`, !d.meals)}
+        ${k < MOUTH_START() ? '' : row('mouth', 'habits', `${m}/3`, 'teeth', !m)}</div></div>`;
     wire($('#wheel'));
+    $('#wheel svg').addEventListener('click', () => { // tap the wheel = the same day as a list
+      const at = (h) => fmtClock(h), L = [...(from != null ? [[from, 'night', 'sleep', to != null ? `slept until ${at(to)}` : 'fell asleep', -1]] : []), ...S.map(([a, b]) => [a, 'study', 'study', `studied until ${at(b)}`]), ...dayEvents(k).map((e) => e)]
+        .sort((a, b) => (a[4] || (a[0] + 20) % 24) - (b[4] || (b[0] + 20) % 24));
+      openSheet(short(k), L.length ? `<ul class="tl">${L.map(([h, ic, area, t]) => `<li style="--a:${AREA[area]}"><b>${at(h)}</b><i>${ico(ic)}</i><span>${esc(t)}</span></li>`).join('')}</ul>` : '<p class="sub">Nothing with a time on it yet.</p>');
+    });
   }
   setInterval(() => { const t = $('#w-now'), h = $('#w-hand'); if (!t || document.hidden) return; const n = hhmm(); if (t.textContent === n) return; t.textContent = n; const [x, y] = pt(hm(n), 95), [X, Y] = pt(hm(n), 71); h?.setAttribute('d', `M${x} ${y}L${X} ${Y}`); }, 5000);
 
@@ -128,22 +140,22 @@
   drawDayHead = function (k, isToday) {
     const s = streakInfo(DATA.days, DATA.today), D = new Date(k + 'T12:00:00Z'), f = (o) => D.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
     $('#day-head').innerHTML = `<button id="pick-day" class="d-btn" aria-label="${short(k)}. Pick a day"><b>${f({ weekday: 'short' })} ${f({ day: 'numeric' })}</b><span>${f({ month: 'short' })}</span>${ico('down')}</button>
-      ${isToday ? `<button class="fl${s.today ? ' lit' : ''}" data-open="streak" aria-label="Study streak ${s.cur} days${s.today ? '' : ', today still open'}">${ico('flame')}<b>${s.cur}</b></button>` : '<button id="back-today" class="fl back">Today</button>'}`;
+      ${isToday ? `<button class="fl${s.today ? ' lit' : ''}" data-open="streak" aria-label="Study streak ${s.cur} days${s.today ? '' : ', today still open'}">${ico('flame')}<b>${s.cur}</b></button>` : `<button id="back-today" class="fl back" aria-label="Back to today">${ico('undo')}</button>`}`;
     $('#pick-day').addEventListener('click', () => openCalendar(k.slice(0, 7)));
     $('#back-today')?.addEventListener('click', () => { window.viewDay = null; histDrop('day'); render(); });
     wire($('#day-head'));
   };
   const doneTick = (k, text) => [...(DATA.notes || []), ...staged().filter((i) => i.kind === 'notes' && i.op === 'add').map((i) => ({ date: i.rows[0][0], kind: i.rows[0][2], text: i.rows[0][3] }))].some((n) => n.kind === 'done' && n.date === k && n.text === text);
   const TONE = { good: 'good', warn: 'warn', bad: 'bad' };
-  const newsHtml = (u) => (u.news?.length ? `<div class="n-news">${u.news.slice(0, 4).map((n) => `<span class="${TONE[n.tone] || ''}"><b>${esc(n.emoji || '')}</b>${md(n.text)}</span>`).join('')}</div>` : '');
+  const newsHtml = (u) => (u.news?.length ? `<div class="n-news">${u.news.slice(0, 4).map((n) => `<p class="${TONE[n.tone] || ''}"><i>${esc(n.emoji || '')}</i><span>${md(n.text)}</span></p>`).join('')}</div>` : '');
   function focusHtml(u, k, live) {
     const f = (u.focus || []).slice(0, 3);
     if (!f.length) return '';
     return `<div class="focus-p">${f.map((x, i) => { const on = doneTick(k, x.text);
       return `<button class="f-do${on ? ' on' : ''}" data-tick="${i}" ${live && !on ? '' : 'disabled'} aria-label="${on ? 'Done' : 'Tick off'}: ${esc(x.text)}"><i>${on ? ico('check') : ''}</i><span>${md(x.text)}</span>${x.meta ? `<small>${md(x.meta)}</small>` : ''}</button>`; }).join('')}</div>`;
   }
-  const bigHtml = (u) => (u.big?.text ? `<div class="n-big"><b>${esc(u.big.emoji || '🎉')}</b><span>${md(u.big.text)}</span></div>` : '');
-  const needsHtml = (u) => (u.needs?.length ? `<section class="n-needs"><h2>Needs you</h2>${u.needs.slice(0, 4).map((n) => `<p><b>${esc(n.emoji || '•')}</b><span>${md(n.text)}</span>${n.due ? `<small class="${TONE[n.tone] || ''}">${esc(n.due)}</small>` : ''}</p>`).join('')}</section>` : '');
+  const bigHtml = (u) => (u.big?.text ? `<div class="n-big"><i>${esc(u.big.emoji || '🎉')}</i><span>${md(u.big.text)}</span></div>` : '');
+  const needsHtml = (u) => (u.needs?.length ? `<section class="n-needs"><h2>Needs you</h2>${u.needs.slice(0, 4).map((n) => `<p><i>${esc(n.emoji || '•')}</i><span>${md(n.text)}</span>${n.due ? `<small class="${TONE[n.tone] || ''}">${esc(n.due)}</small>` : ''}</p>`).join('')}</section>` : '');
   function weekHtml(k) { // k = today: study peaks up to yesterday, yesterday's rating, this week's goals, teeth of the last 7 days
     const ks = span(addDays(k, -7), addDays(k, -1)), v = ks.map((d) => DATA.days[d]?.study || 0), y = DATA.days[addDays(k, -1)] || {}, g = CFG.updateGoals || {};
     const wk = span(monOf(k), k), n = (f) => wk.filter((d) => DATA.days[d]?.[f]).length, wi = new Set((DATA.weights || []).filter((r) => wk.includes(r.date)).map((r) => r.date)).size;
@@ -151,7 +163,7 @@
     const F7 = ['', '😞', '🙁', '😐', '🙂', '😄'];
     return `<div class="t-grid">
       <button class="t w" data-open="study" style="--accent:var(--c-study)"><span class="t-h"><h2>Study, 7 days</h2><b>${Math.round(sum(v) / 60)} h</b></span>${peaks(v, ks.map(DOW))}</button>
-      ${y.score != null || y.mood ? `<button class="t" data-open="score"><h2>Yesterday</h2><span class="t-n" style="color:${y.score != null ? scoreColor(y.score) : ''}">${y.score ?? '–'}<small>/10</small></span><span class="t-m">${y.mood ? F7[y.mood] : ''}${y.energy ? `<i>${ico('bolt')}${y.energy}/5</i>` : ''}</span></button>` : ''}
+      ${y.score != null || y.mood ? `<button class="t" data-open="score"><h2>Yesterday</h2><span class="t-n" style="color:${y.score != null ? sc(y.score) : ''}">${y.score ?? '–'}<small>/10</small></span><span class="t-m">${y.mood ? F7[y.mood] : ''}${y.energy ? `<i>${ico('bolt')}${y.energy}/5</i>` : ''}</span></button>` : ''}
       <button class="t" data-open="training" style="--accent:var(--c-body)"><h2>This week</h2>${pips('gym', n('gym'), g.gym, 'gym')}${pips('run', n('run'), g.run, 'runs')}${pips('weight', wi, g.weigh, 'weigh-ins')}</button>
       <button class="t w teeth" data-open="mouth" style="--accent:var(--c-habits)"><h2>Teeth</h2><span class="tg" role="img" aria-label="Brushing and flossing, last 7 days">${ks.map((d) => { const q = DATA.days[d] || {}; return `<span><i class="${q.brushAm ? 'on' : ''}"></i><i class="${q.brushPm ? 'on' : ''}"></i><i class="${q.floss ? 'on f' : ''}"></i><small>${DOW(d)}</small></span>`; }).join('')}</span></button></div>`;
   }
@@ -242,6 +254,8 @@
     const rows = [...(p?.open || []).filter((i) => i.exam || i.left > 0.05), ...DATA.deadlines.filter((d) => !planned.has(d.date + d.item) && !(cfg?.skip || []).includes(d.course)).map((d) => ({ ...d, exam: /\bexam\b/i.test(d.item), name: names[d.course] || d.course.replace(/\s*\(.*\)/, ''), share: null }))]
       .sort((a, b) => a.date.localeCompare(b.date));
     if (!rows.length) return null;
+    // hand-ins and tests further than 2 weeks away wait behind one button, exams always show
+    const far = (i) => !i.exam && i.course !== '–' && daysBetween(today, i.date) > 14, nFar = rows.filter(far).length;
     const over = p ? -p.free : 0, tone = over >= 0.5 ? 'bad' : p && p.free < 8 ? 'warn' : 'good';
     const pace = p ? (p.real ? `at your real ${HRS(p.perDay)} a day` : `at ${HRS(p.perDay)} a day${p.running ? '' : ' from ' + dm(cfg.start)}`) : '';
     const lbl = (i) => (i.exam ? i.name : i.item);
@@ -249,17 +263,17 @@
     return el$(`<section class="trail">
       ${p ? `<div class="tr-top"><p class="tr-v ${tone}">${over >= 0.5 ? `${HRS(over)} too much` : p.free < 8 ? 'Just fits' : 'It all fits'}</p><p class="tr-p">${over < 0.5 && p.free >= 0.5 ? `${HRS(p.free)} spare ` : ''}${pace}</p><p class="tr-now">${plan}</p></div>` : ''}
       <ol>${rows.map((i) => { const n = daysBetween(today, i.date), nz = i.course === '–';
-        return `<li class="${i.exam ? 'exam' : ''}${n <= 7 ? ' soon' : ''}"><span class="tr-d">${DM(i.date)}</span><span class="tr-i">${i.exam ? ico('flag') : nz ? ico('plane') : '<i></i>'}</span>
+        return `<li class="${i.exam ? 'exam' : ''}${n <= 7 ? ' soon' : ''}${far(i) ? ' far' : ''}"><span class="tr-d">${DM(i.date)}</span><span class="tr-i">${i.exam ? ico('flag') : nz ? ico('plane') : '<i></i>'}</span>
           <span class="tr-b"><span class="tr-n">${esc(i.exam ? i.name : nz ? i.item.split(':')[0] : i.item)}</span>${!i.exam && !nz ? `<small>${esc(names[i.course] || i.course.split(' ').slice(0, 3).join(' ').replace(/[,:]$/, ''))}</small>` : ''}
           ${i.exam && i.share != null ? `<span class="tr-bar"><i style="width:${Math.round(i.share * 100)}%"></i></span>` : ''}</span>
-          <span class="tr-r"><b>${n === 0 ? 'today' : n + ' d'}</b>${i.share != null ? `<small>${i.left < 0.05 ? 'done' : HRS(i.left) + ' left'}</small>` : ''}</span></li>`; }).join('')}</ol>
+          <span class="tr-r"><b>${n === 0 ? 'today' : n + ' d'}</b>${i.share != null ? `<small>${i.left < 0.05 ? 'done' : HRS(i.left) + ' left'}</small>` : ''}</span></li>`; }).join('')}</ol>${nFar ? `<button class="linkish" data-far>Show ${nFar} smaller thing${nFar > 1 ? 's' : ''}</button>` : ''}
       ${p?.move ? `<p class="tr-move"><b>I’d move ${esc(p.move.name)} to ${dm(p.move.next)}.</b> ${p.move.after < -0.5 ? `Still ${HRS(-p.move.after)} too much after that.` : 'Then it fits.'}${p.move.note ? ' ' + esc(p.move.note) : ''} Your call.</p>` : ''}</section>`);
   }
   const study0 = window.renderStudy;
   window.renderStudy = function () {
     study0();
     const root = $('#study-over'); if (root.hidden) return;
-    const t = trail(); if (t) { root.querySelector('#exam-card')?.remove(); root.querySelector('[data-id=exams]')?.remove(); root.prepend(t); }
+    const t = trail(); if (t) { t.querySelector('[data-far]')?.addEventListener('click', (e) => { t.classList.add('all'); e.target.remove(); }); root.querySelector('#exam-card')?.remove(); root.querySelector('[data-id=exams]')?.remove(); root.prepend(t); }
     const conn = root.querySelector('#conn-card'); conn?.addEventListener('click', () => conn.classList.toggle('more')); // numbers per course: tap
     const runs = root.querySelector('#loot-study'); if (runs) root.appendChild(runs); // the log of past sessions goes last
   };
@@ -268,15 +282,15 @@
   const home0 = window.renderHome;
   window.renderHome = function () {
     home0();
-    const root = $('#p-home'), cards = root.querySelectorAll(':scope > .card'), areas = homeAreas(), ts = trashStats(DATA.habits, DATA.today);
+    const root = $('#p-home'), cards = root.querySelectorAll(':scope > .card'), areas = homeAreas().map((a) => ({ ...a, late: a.since == null || !a.every ? -1 : a.since / a.every })).sort((a, b) => b.late - a.late), ts = trashStats(DATA.habits, DATA.today);
     const state = (DATA.homeMd.match(/\*\*State \(([^)]*)\):\*\*\s*(.*)/) || []);
     const HEX = { gelb: '#f5d23c', papier: '#e5534b', rest: '#8a979d', bio: '#a8713f', weissglas: '#f4f7f7', buntglas: '#43b36b', pfand: '#5cc6e8' };
     const nm = (a) => a.replace(/\s*[(+/].*$/, '').trim().replace(/^[^\p{L}]+/u, '');
     const late = areas.filter((a) => a.cls === 'bad').length;
     cards[0]?.replaceWith(el$(`<section class="ho"><div class="ho-h"><h2>Apartment</h2><button class="card-btn" id="h-log2">Log a chore</button></div>
-      <p class="ho-s">${late ? `${late} of ${areas.length} overdue` : 'All good'}</p>
-      <div class="ho-g">${areas.map((a) => { const f = a.since == null ? 1 : a.every ? Math.min(1, a.since / a.every) : Math.min(1, a.since / 7);
-        return `<div class="ch ${a.cls}" style="--f:${f.toFixed(2)}"><b>${a.since == null ? '?' : a.since === 0 ? 'today' : `${a.since}<small>d</small>`}</b><span>${esc(nm(a.area))}</span>${a.every ? `<small>every ${a.every} d</small>` : ''}</div>`; }).join('')}</div>
+      <p class="ho-s">${late ? (late > 3 ? `Start with ${esc(nm(areas[0].area).toLowerCase())}, ${late} of ${areas.length} are overdue` : `${late} overdue`) : 'All good'}</p>
+      <div class="ho-g">${areas.map((a, i) => { const f = a.since == null ? 1 : a.every ? Math.min(1, a.since / a.every) : Math.min(1, a.since / 7);
+        return `<div class="ch ${a.cls}${i < 3 && a.late > 1 ? ' hot' : ''}" style="--f:${f.toFixed(2)}"><b>${a.since == null ? '?' : a.since === 0 ? 'today' : `${a.since}<small>d</small>`}</b><span>${esc(nm(a.area))}</span>${a.every ? `<small>every ${a.every} d</small>` : ''}</div>`; }).join('')}</div>
       ${state[2] ? `<details class="ho-n"><summary>Last note, ${esc(state[1].slice(0, 10))}</summary><p>${esc(strip(state[2]))}</p></details>` : ''}</section>`));
     cards[1]?.replaceWith(el$(`<section class="ho"><div class="ho-h"><h2>Trash</h2><button class="card-btn" id="h-trash2">Took some out</button></div>
       <ul class="bins">${Object.entries(TRASH).map(([k, l]) => { const t = trashLine(ts[k]), s = ts[k];
@@ -297,10 +311,14 @@
 
   // ---------- sheets take the colour of their area ----------
   const open0 = openSheet;
-  openSheet = function (title, html, w) { sheet().style.removeProperty('--accent'); open0(title, html, w); sheet().scrollTop = 0; };
+  openSheet = function (title, html, w) { sheet().style.removeProperty('--accent'); open0(title, html, w); sheet().scrollTop = 0; if (!sheet().contains(document.activeElement)) { const c = sheet().querySelector('[data-close]'); c?.focus({ preventScroll: true, focusVisible: false }); } };
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet().hidden) closeSheet(); });
   const detail0 = openDetail;
   openDetail = function (id) { detail0(id); sheet().style.setProperty('--accent', AREA_OF(id)); };
   window.openDetail = openDetail;
+
+  // offline copy + new versions: the worker lives one folder up
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { updateViaCache: 'none' }).then((r) => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
 
   document.documentElement.classList.remove('boot');
   if (tab) showTab(tab, true); else render();

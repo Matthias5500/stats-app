@@ -283,7 +283,7 @@ function openEntries() {
     ...pick(DATA.weightRows).map((r) => ({ kind: 'weight', match: r, label: `weight ${r.kg} kg` })),
     ...pick(DATA.runs).map((r) => ({ kind: 'runs', match: r, label: `run ${r.km} km`, marks: { run: false } })),
     ...pick(DATA.spendLog).map((r) => ({ kind: 'spend', match: r, label: `spend €${r.eur} ${r.what}` })),
-    ...pick(DATA.notes).filter((r) => !r.done).map((r) => ({ kind: 'notes', match: r, label: `${r.kind === 'food' ? '🍽️' : '💭'} ${r.text.slice(0, 40)}` })),
+    ...pick(DATA.notes).filter((r) => !r.done || r.kind === 'done').map((r) => ({ kind: 'notes', match: r, label: `${r.kind === 'done' ? '✓' : r.kind === 'food' ? '🍽️' : '💭'} ${r.text.slice(0, 40)}` })),
     ...pick(DATA.piano).map((r) => ({ kind: 'piano', match: r, label: `piano ${r.minutes} min`, marks: { piano: 0 } })),
     ...Object.values(Object.groupBy ? Object.groupBy(pick(DATA.gym), (r) => r.date + ' ' + r.time) : pick(DATA.gym).reduce((m, r) => ((m[r.date + ' ' + r.time] ||= []).push(r), m), {}))
       .map((rows) => ({ kind: 'gym', match: { date: rows[0].date, time: rows[0].time }, label: `gym ${rows[0].workout} · ${rows.length} sets`, marks: { gym: false } })),

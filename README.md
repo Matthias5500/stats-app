@@ -47,3 +47,7 @@ v2.18.2: statements with their own marker get their own glow (same radial-gradie
 ## Picture of the day + three old wishes (v2.24)
 `pics.js`, used by both looks: `stats.json` → `pictures: [{ title, dir, start }]`. `dir` in the data repo holds `index.json` (`n`, `file`, `title`, `line`) + SVGs; day `start` shows picture 1, and so on. One tile on Today, the ones already shown stay as a gallery in Study → Overview. SVGs are stripped to plain shapes before they get into the page.
 Also: mood and energy side by side in one chart (`pairBars`), the food sheet lists what's in for today, 💭 Dump opens the Notes board with the cursor in the field.
+
+## Fixes after an independent review (v2.25)
+Both looks: a page left open over 04:00 loads the new day · a ticked focus item can be undone (＋ → Undo) · the spend rule also needs a shared word, so two different €3 purchases both count · `pics.js` copies only known shapes and attributes (allowlist) · the newest started picture set is shown, the gallery shows all.
+Preview: study blocks no longer get lost when sessions overlap (sort, then join) · wheel icons stay within 25 min of their time (outer lane, inner lane, then a number) · tap the wheel = the day as a list · study after midnight sits on a thin outer ring · graph uses the full height · trail shows exams, smaller things behind one button · Home sorted by most overdue · Esc closes sheets · offline copy via the root `sw.js`.

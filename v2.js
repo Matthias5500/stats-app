@@ -207,7 +207,7 @@ function dayBody(k, isToday) {
   if (d.studyItems?.length || crs.length) s += `<article class="card"><h2>Study</h2>${crs.length ? `<p class="sub">${crs.map(([c, m]) => `${esc(c)} ${(m / 60).toFixed(1)} h`).join(' · ')}</p>` : ''}${d.studyItems?.length ? `<ul class="study-items">${d.studyItems.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</article>`;
   const food = (DATA.foodRows || []).filter((r) => r.date === k);
   if (food.length) s += `<article class="card"><h2>Food</h2><ul class="list">${food.map((r) => `<li><span>${r.time ? `<small>${esc(r.time)}</small> ` : ''}${esc(r.item)}</span><span>${Math.round(Number(r.kcal) || 0)} kcal · ${Math.round(Number(r.protein_g) || 0)} g</span></li>`).join('')}</ul></article>`;
-  if (d.gym || d.run) s += `<article class="card"><h2>Training</h2>${trainDay(DATA, k, gymSessions(DATA.gym))}</article>`;
+  if (DATA.days[k]?.gym || DATA.days[k]?.run) s += `<article class="card"><h2>Training</h2>${trainDay(DATA, k, gymSessions(DATA.gym))}</article>`;
   const sp = (DATA.spends || []).filter((x) => x.date === k);
   if (sp.length) s += `<article class="card"><h2>Spending</h2><ul class="list">${sp.map((x) => `<li><span>${esc(x.what)} <small>${esc(x.cat)}</small></span><span>€${x.eur.toFixed(2)}</span></li>`).join('')}</ul></article>`;
   return s || `<p class="sub pad">${isToday ? 'Nothing logged yet today.' : 'Nothing logged for this day.'}</p>`;

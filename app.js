@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.24'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.25'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -274,8 +274,9 @@ async function load(range) {
     if (e) spends.push({ date: c[0], what: strip(c[1]), cat: strip(c[3]), eur: e });
   }
   // a spend typed into the app that boss also wrote into money.md (same day + amount) counts once (24.12: Spar 1.12 counted twice)
-  const byHand = {}; for (const s of spends) if (s.date > lastImport) { const k = s.date + '|' + s.eur.toFixed(2); byHand[k] = (byHand[k] || 0) + 1; }
-  const twice = (r) => { const k = r.date + '|' + Number(r.eur).toFixed(2); return byHand[k] > 0 && byHand[k]--; };
+  // the texts have to fit too (one shared word), so a €3 ticket and a €3 Döner on one day both count
+  const byHand = spends.filter((s) => s.date > lastImport), words = (t) => new Set(String(t || '').toLowerCase().match(/[\p{L}\d]{3,}/gu) || []);
+  const twice = (r) => { const w = words(r.what), i = byHand.findIndex((s) => s.date === r.date && s.eur.toFixed(2) === Number(r.eur).toFixed(2) && [...words(s.what)].some((x) => w.has(x))); if (i < 0) return false; byHand.splice(i, 1); return true; };
   for (const r of spendLog) if (r.date > lastImport && Number(r.eur) && !twice(r)) spends.push({ date: r.date, what: r.what, cat: r.category, eur: Number(r.eur) });
 
   return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, trackerMd: (deadlineText || '').split('\n').filter((l) => /^(## |\|)/.test(l)).map((l) => (l[0] === '|' ? l.split('|').slice(0, 3).join('|') : l)).join('\n'), // only what plan.js needs
@@ -858,7 +859,7 @@ const CARDS = [
     const m = x.dates.map((k) => x.days[k]?.mood ?? null), e = x.dates.map((k) => x.days[k]?.energy ?? null);
     const am = avg(m.filter((n) => n != null)), ae = avg(e.filter((n) => n != null));
     const face = (n) => ['', '😣', '🙁', '😐', '🙂', '😄'][Math.round(n)] || '';
-    return { big: am == null ? '—' : `${am.toFixed(1)} ${face(am)}`, unit: '/5 mood',
+    return { big: am == null ? '—' : `${am.toFixed(1)} ${face(am)}`, unit: '/5',
       sub: am == null ? 'rate it at 😴 Goodnight' : `<i class="key" style="background:var(--accent)"></i>mood <i class="key" style="background:var(--warn)"></i>energy ${ae == null ? '—' : ae.toFixed(1) + '/5'} · ${m.filter((n) => n != null).length} days rated`,
       chart: pairBars(m, e),
       tap: (i) => { const d = x.days[x.dates[i]] || {}; return d.mood || d.energy ? `${short(x.dates[i])}: mood ${d.mood ?? '—'}/5 ${face(d.mood || 0)} · energy ${d.energy ?? '—'}/5` : `${short(x.dates[i])}: not rated`; } };
@@ -1239,6 +1240,10 @@ DATA = LS.get('last', null);
 if (DATA?.cfg) { CFG = DATA.cfg; fmtKey = new Intl.DateTimeFormat('en-CA', { timeZone: CFG.timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }); }
 showTab('today'); // v2 always opens on Today
 refresh();
+// a page left open over 04:00 still shows yesterday: load the new day when it comes back (or while it stays open)
+{ let tried = 0;
+  const newDay = () => { if (document.hidden || !DATA || !fmtKey || dayKey(Date.now()) === DATA.today || Date.now() - tried < 6e4 || !$('#sheet').hidden) return; tried = Date.now(); window.viewDay = null; refresh(); };
+  document.addEventListener('visibilitychange', newDay); setInterval(newDay, 3e4); }
 // ---------- app updates ----------
 // The phone keeps the PWA alive in memory, so "reopening" only resumes the old page. On every resume ask for a new sw.js;
 // when a new worker takes over, reload once (later if a sheet is open, so a half-typed log isn't lost; workouts live in localStorage anyway).
