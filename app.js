@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.22'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.23'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -273,7 +273,10 @@ async function load(range) {
     const e = Number(c[4].replace(/[^\d.]/g, '')) * (/^\s*[+−-]/.test(c[4]) ? -1 : 1); // "+€" = money back
     if (e) spends.push({ date: c[0], what: strip(c[1]), cat: strip(c[3]), eur: e });
   }
-  for (const r of spendLog) if (r.date > lastImport && Number(r.eur)) spends.push({ date: r.date, what: r.what, cat: r.category, eur: Number(r.eur) });
+  // a spend typed into the app that boss also wrote into money.md (same day + amount) counts once (24.12: Spar 1.12 counted twice)
+  const byHand = {}; for (const s of spends) if (s.date > lastImport) { const k = s.date + '|' + s.eur.toFixed(2); byHand[k] = (byHand[k] || 0) + 1; }
+  const twice = (r) => { const k = r.date + '|' + Number(r.eur).toFixed(2); return byHand[k] > 0 && byHand[k]--; };
+  for (const r of spendLog) if (r.date > lastImport && Number(r.eur) && !twice(r)) spends.push({ date: r.date, what: r.what, cat: r.category, eur: Number(r.eur) });
 
   return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, trackerMd: (deadlineText || '').split('\n').filter((l) => /^(## |\|)/.test(l)).map((l) => (l[0] === '|' ? l.split('|').slice(0, 3).join('|') : l)).join('\n'), // only what plan.js needs
      kitchen: kitchenText || '', homeMd: homeText || '', questions: csv(questionsText), pieces: csv(piecesText), gymNotes: csv(gymNotesText), agentLog: csv(agentLogText), dontAsk: csv(dontAskText), loopStats: (() => { try { return loopStatsText ? JSON.parse(loopStatsText) : null; } catch { return null; } })(), sched, cfg: CFG, fetched: Date.now() };

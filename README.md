@@ -36,3 +36,10 @@ v2.18.2: statements with their own marker get their own glow (same radial-gradie
 
 ## One marker + self-healing live sync (v2.19)
 "▶ jetzt" is now always one concept: when several share the newest Verlauf minute, the file written last wins (the daemon's file mtime; on GitHub/phone the node whose Verlauf the app saw change last; otherwise alphabetical). No "+N" chip any more. Live sync on the desktop: the daemon's `/nodes` carries a content hash `h` + mtime `mt` per node (`?text=1` adds the text); the app re-reads every file whose hash it hasn't applied (10 s poll + events), so a missed event, a daemon restart or a reload with GitHub behind the local files heals by itself. Before, one failed local request switched the app to GitHub mode until the next reload (= frozen colours / ▶). Daemon fetches time out after 8 s; a failed sync keeps its files dirty and retries in 3 s. Test hook: on localhost `?live=http://127.0.0.1:<port>` points the app at a test daemon.
+
+## New look, preview at `/next/` ("Night Ridge", 2026-12-24)
+`next/index.html` loads the same `app.js`, `log.js`, … as the live app (one codebase for data, logging, saving) and then `next/icons.js` + `next/next.js` + `next/next.css`, which only replace how pages are drawn. Same login and unsaved list as the live app; the live look is untouched. Flat dark surfaces, Barlow / Barlow Condensed (OFL, self-hosted), Lucide icons (ISC), one colour per area.
+- **Day wheel** (Today, also for past days): 24 h with noon on top. Sleep, study blocks at their real times (same 20-minute rule as `studyTime()`), planned items, one icon per log; icons that are too close push each other apart.
+- **Peaks:** study per day, height = minutes, snow from 3 h. **Trail:** exam card + "Coming up" in one line of dates. **Stats:** all four areas on one page. **Home:** chores as tiles that fill up until due.
+- Going live = moving these files to the root (paths `../`), then deleting `next/`. `tools/smoke.sh` tests both. Don't put `data-tab` on anything but the nav buttons: the shared code finds them by it.
+- v2.23: a spend typed into the app that also stands in the money table (same day + amount) counts once.

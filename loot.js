@@ -65,7 +65,7 @@
     for (const [x, i] of (S.cfg?.bosses || []).map((x) => [x, bossInfo(x)]).filter(([, i]) => !i.past)) h += `<div class="boss"><div class="boss-top"><span>👹 ${esc(x.name)}</span><span>${i.pct} % · ${i.when}</span></div><div class="boss-bar"><i style="width:${i.pct}%"></i></div></div>`;
     if (withRuns) {
       const runs = S.runs.filter((r) => r.end).slice(-8).reverse();
-      h += '<h2>Runs</h2>' + (runs.length ? `<ul class="list dl">${runs.map((r) => `<li><span>${esc(r.date.slice(8, 10) + '.' + r.date.slice(5, 7) + '.')} ${esc(r.start)}–${esc(r.end)}</span><span>${esc(r.unlocks || 0)} concepts${r.record ? ' 🏆' : ''}</span></li>`).join('')}</ul>` : '<p class="sub">No finished run yet. A run = one study session.</p>');
+      h += '<h2>Runs</h2>' + (runs.length ? `<ul class="list dl">${runs.map((r) => `<li><span>${esc(r.date.slice(8, 10) + '.' + r.date.slice(5, 7) + '.')} ${esc(r.start)}–${esc(r.end)}</span><span>${esc(r.unlocks || 0)} concept${Number(r.unlocks) === 1 ? '' : 's'}${r.record ? ' 🏆' : ''}</span></li>`).join('')}</ul>` : '<p class="sub">No finished run yet. A run = one study session.</p>');
     }
     return h && h + '<div class="loot-btns"><button data-loot="tree">🌳 Tree</button></div>';
   }
