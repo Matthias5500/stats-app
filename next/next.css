@@ -257,3 +257,10 @@ body:not([data-page=today]) #day-head { display: none; } body[data-page=today] #
 [data-theme=next] .nb { padding-left: 0; }
 [data-theme=next] :is(input, textarea, button) { font-family: Barlow, sans-serif; } [data-theme=next] :is(.mo-b, .rg-b b) { font-family: var(--num); }
 [data-theme=next] #sheet:not([hidden]) ~ .toast { bottom: auto; top: calc(14px + env(safe-area-inset-top, 0px)); }
+/* northern lights (v3.1) */
+#season.sky { position: relative; margin: -6px -16px 2px; } .sky .r1 { fill: #16323a; } .sky .r2 { fill: #102730; }
+.au { opacity: var(--o); animation: au 9s ease-in-out 3 alternate both; } .au1 { animation-duration: 13s; animation-delay: -5s; } .au2 { animation-duration: 11s; animation-delay: -8s; }
+@keyframes au { from { transform: translateX(-12px); opacity: calc(var(--o) * .62); } to { transform: translateX(14px); opacity: var(--o); } }
+.au-sky { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 24%); mask-image: linear-gradient(transparent, #000 24%); } .au-sky svg { position: absolute; left: 0; top: 0; width: 100%; height: auto; } .au-sky .au { left: -7.7%; width: 115.4%; } .sky > .rg { position: relative; }
+.au-t { position: relative; background: #102730; padding: 2px 0 10px; margin: 0; text-align: center; font-size: 14px; font-weight: 600; color: var(--fg); }
+@media (prefers-reduced-motion: reduce) { .au { animation: none; } }

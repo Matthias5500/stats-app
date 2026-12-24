@@ -37,7 +37,7 @@
   window.holdDraw = () => { if (performance.now() - userAt < 400 || !typedText()) { waitingDraw = false; return false; } waitingDraw = true; window.renderSavebar(); return true; };
   setInterval(() => { if (waitingDraw && !typedText()) { waitingDraw = false; render(); } }, 2000);
   // the big button follows the clock: look again every minute and when the app comes back
-  const tick = () => { if (DATA && !document.hidden && !$('#p-today').hidden && !window.viewDay && sheet().hidden && !typing()) window.renderToday(); };
+  const tick = () => { if (DATA && !document.hidden && !$('#p-today').hidden && !window.viewDay && sheet().hidden && !typing()) { window.renderToday(); window.drawSeason?.($('#season'), DATA.today); } };
   setInterval(tick, 60e3);
 
   // ---------- a day with everything that's logged or about to be ----------

@@ -68,3 +68,6 @@ Preview: failed saves retry after 30 s … 5 min · a background redraw waits wh
 
 ## The new look is the app (v3.0)
 His "yes u can change it", 24.12.2026. `index.html` loads the shared files plus `next/` (look, Today, seasons). The old look stays at `/old/`, `/next/` forwards to the app. **To go back:** swap the contents of `index.html` and `old/index.html` (paths `../`) and bump the version.
+
+## Northern lights (v3.1)
+Idea from a TikTok he sent (24.12.2026). `next/season.js`: from 17:00 to 04:00 the ridge moves to the top of Today with an aurora when he studied: 1 h faint, 2 h more, 3 h full (same 3 h as the snow on a study peak). Below 1 h nothing shows and nothing nags. Not on 31 Dec / 1 Jan (fireworks). It moves for about 35 s after opening, then stands still (measured: ~0.15 of a processor core while moving, without a graphics chip; nothing after). `?aurora=1|2|3` previews it.

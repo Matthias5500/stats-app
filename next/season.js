@@ -7,13 +7,31 @@
   const rnd = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647); // same picture every time
   const HUES = ['#ffc93d', '#ff9cc4', '#8ecbff', '#5fe0b0', '#ff7a6b', '#cfb0ff'];
 
-  function ridge(s) {
+  // ---------- northern lights: earned by studying, only in the evening (from 17:00 until the day ends at 04:00) ----------
+  // 1 h = a faint band, 2 h = two, 3 h = the full show (the same 3 h that put snow on a study peak). Try one: ?aurora=1|2|3
+  const NEED = [60, 120, 180], qa = Number(new URLSearchParams(location.search).get('aurora')) || 0;
+  function auroraLevel(isToday) {
+    if (!isToday) return 0; if (qa) return Math.min(3, qa);
+    const h = hourNow(), m = DATA?.days?.[DATA.today]?.study || 0;
+    return h >= 17 || h < 4 ? NEED.filter((n) => m >= n).length : 0;
+  }
+  function aurora(lvl) { // each curtain = thin rays standing on a wavy line, its own layer, only moved and faded; it stops after ~30 s (next.css), so an open page costs nothing
+    const B = [[14, 74, 0.9, 'a1'], [-12, 88, 0.75, 'a2'], [36, 58, 0.8, 'a1']].slice(0, lvl), r = rnd(23);
+    const defs = `<defs><linearGradient id="a1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5fe0b0" stop-opacity="0"/><stop offset=".12" stop-color="#8ff5cf"/><stop offset=".5" stop-color="#3fc99a" stop-opacity=".55"/><stop offset="1" stop-color="#8a6fe0" stop-opacity="0"/></linearGradient>
+      <linearGradient id="a2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5fe0b0" stop-opacity="0"/><stop offset=".15" stop-color="#5fe0b0"/><stop offset=".55" stop-color="#a98cf0" stop-opacity=".6"/><stop offset="1" stop-color="#ff9cc4" stop-opacity="0"/></linearGradient>
+      <filter id="af" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="3.2 1.6"/></filter></defs>`, stars = `<svg viewBox="0 -70 390 220" aria-hidden="true">${Array.from({ length: 22 }, () => `<circle cx="${(r() * 390).toFixed(0)}" cy="${(-68 + r() * 90).toFixed(0)}" r="${(0.5 + r() * 0.7).toFixed(1)}" fill="#eef6f5" opacity="${(0.35 + r() * 0.5).toFixed(2)}"/>`).join('')}</svg>`;
+    return `<div class="au-sky">${stars}${B.map(([y, h, o, g], n) => {
+      const ph = n * 2.1 + 0.6, rays = Array.from({ length: 58 }, (_, i) => { const x = -30 + i * 7.8, b = y + 17 * Math.sin(x / 58 + ph) + 8 * Math.sin(x / 23 + ph * 2), hh = h * (0.55 + 0.45 * Math.abs(Math.sin(x / 37 + ph * 3))) * (0.82 + r() * 0.3); return `<rect x="${x.toFixed(1)}" y="${(b - hh).toFixed(1)}" width="8.6" height="${hh.toFixed(1)}" fill="url(#${g})" opacity="${(0.55 + 0.45 * Math.sin(x / 47 + ph) ** 2).toFixed(2)}"/>`; }).join('');
+      return `<svg class="au au${n}" style="--o:${o}" viewBox="-30 -70 450 220" aria-hidden="true">${n ? '' : defs}<g filter="url(#af)">${rays}</g></svg>`; }).join('')}</div>`;
+  }
+
+  function ridge(s, lvl = 0) {
     const r = rnd(7), W = 390, H = 150, tree = (x, y, h, lit) => {
       const l = Array.from({ length: 3 }, (_, i) => `M${x} ${y - h + i * h * 0.24}L${x + h * (0.17 + i * 0.07)} ${y - h * 0.62 + i * h * 0.27}H${x - h * (0.17 + i * 0.07)}Z`).join('');
       return `<path d="${l}" class="tr"/>${lit ? `<path d="M${x} ${y - h - 6}l1.8 4 4.2.4-3.2 2.8 1 4.2-3.8-2.3-3.8 2.3 1-4.2-3.2-2.8 4.2-.4z" fill="#ffc93d"/>${Array.from({ length: 7 }, (_, i) => `<circle cx="${(x + (r() - 0.5) * h * (0.14 + i * 0.045)).toFixed(1)}" cy="${(y - h * (0.8 - i * 0.105)).toFixed(1)}" r="1.9" fill="${HUES[i % 5]}" class="tw" style="animation-delay:${-(i * 0.7).toFixed(1)}s"/>`).join('')}` : ''}`; };
     const snow = s === 'xmas' ? Array.from({ length: 26 }, () => `<circle cx="${(r() * W).toFixed(0)}" cy="-6" r="${(1 + r() * 1.5).toFixed(1)}" class="sn" style="animation-duration:${(7 + r() * 7).toFixed(1)}s;animation-delay:${(-r() * 14).toFixed(1)}s"/>`).join('') : '';
     const cap = s === 'xmas' || s === 'ny' ? '<path d="M96 34L82 53l8-3 6 6 7-5 9 5z M262 20l-17 22 9-3 8 7 8-6 11 6z M349 52l-11 13 7-2 5 4 6-4 7 3z" class="cap"/>' : '';
-    return `<svg class="rg ${s}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mountains${{ xmas: ' with a Christmas tree in the snow', ny: ', Happy New Year', halloween: ' under a pumpkin moon' }[s] || ''}">
+    return `<svg class="rg ${s}" viewBox="0 ${lvl ? -70 : 0} ${W} ${lvl ? H + 70 : H}" role="img" aria-label="${lvl ? 'Northern lights over ' : ''}Mountains${{ xmas: ' with a Christmas tree in the snow', ny: ', Happy New Year', halloween: ' under a pumpkin moon' }[s] || ''}">
       ${s === 'halloween' ? '<g fill="#ff9a3d"><ellipse cx="318" cy="32" rx="22" ry="18"/></g><path d="M308 27l5 6h-9zM328 27l4 6h-9zM305 38q13 9 26 0l-5 0-3 3-3-3h-4l-3 3-3-3z" fill="#0b1a20"/>' : s === 'none' ? '<circle cx="318" cy="30" r="11" class="moon"/>' : ''}
       <path d="M0 112L40 78 96 34 150 96 190 66 262 20 316 86 349 52 390 90V150H0Z" class="r1"/>${cap}
       <path d="M0 128Q60 104 130 122T270 118T390 124V150H0Z" class="r2"/>
@@ -36,10 +54,13 @@
       if ((now < end || P.length) && !document.hidden) requestAnimationFrame(frame); else { c.remove(); fx = null; }
     })(last);
   }
-  window.drawSeason = function (el, k) {
-    const s = season(k), was = el.dataset.s;
+  window.drawSeason = function (el, k, isToday = true) {
+    const s = season(k), lvl = s === 'ny' ? 0 : auroraLevel(isToday), key = s + lvl, was = el.dataset.s;
+    // an earned sky goes to the top of Today, where he sees it; otherwise the ridge is the foot of the page
+    const box = el.parentElement; if (lvl && box.firstElementChild !== el) box.prepend(el); else if (!lvl && box.lastElementChild !== el) box.append(el);
+    el.classList.toggle('sky', lvl > 0);
     document.body.dataset.season = s;
-    if (was !== s) { el.dataset.s = s; el.innerHTML = `${s === 'ny' ? `<button class="rg-b" aria-label="More fireworks">${ridge(s)}<b>${k.slice(5) === '01-01' ? k.slice(0, 4) : Number(k.slice(0, 4)) + 1}</b><small>Tap for fireworks</small></button>` : ridge(s)}`; el.querySelector('.rg-b')?.addEventListener('click', () => { navigator.vibrate?.([10, 40, 20]); fireworks(5000); }); }
+    if (was !== key) { el.dataset.s = key; el.innerHTML = `${s === 'ny' ? `<button class="rg-b" aria-label="More fireworks">${ridge(s)}<b>${k.slice(5) === '01-01' ? k.slice(0, 4) : Number(k.slice(0, 4)) + 1}</b><small>Tap for fireworks</small></button>` : (lvl ? aurora(lvl) : '') + ridge(s, lvl) + (lvl ? `<p class="au-t">${lvl === 3 ? 'You earned the full sky' : 'You earned this one'}</p>` : '')}`; el.querySelector('.rg-b')?.addEventListener('click', () => { navigator.vibrate?.([10, 40, 20]); fireworks(5000); }); }
     if (s === 'ny' && !sessionStorage.fx) { sessionStorage.fx = 1; fireworks(4500); } // once per visit, by itself
   };
 
