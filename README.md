@@ -87,3 +87,6 @@ Prototypes he tried and loved on 24.12.2026 ("suspended in water", "insanely smo
 
 ## One loop only (v3.3.1)
 His report: smooth, then a slideshow after time travel, fine again after opening a dot. Cause: a wave started inside a frame called `wake()`, which added another endless animation loop (33 after one replay). `tools/loop-check.cjs` (part of `ui-check.sh`) guards it.
+
+## Streak marks (v3.3.2)
+Since `streakMarkFrom` in stats.json a day log without a `Streak:` line no longer counts as earned (his own rule); older days keep the old reading.
