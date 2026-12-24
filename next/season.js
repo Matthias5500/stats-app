@@ -16,7 +16,7 @@
     return h >= 17 || h < 4 ? NEED.filter((n) => m >= n).length : 0;
   }
   function aurora(lvl) { // each curtain = thin rays standing on a wavy line, its own layer, only moved and faded; it stops after ~30 s (next.css), so an open page costs nothing
-    const B = [[14, 74, 0.9, 'a1'], [-12, 88, 0.75, 'a2'], [36, 58, 0.8, 'a1']].slice(0, lvl), r = rnd(23);
+    const B = [[-8, 74, 0.9, 'a1'], [-34, 88, 0.75, 'a2'], [14, 58, 0.8, 'a1']].slice(0, lvl), r = rnd(23);
     const defs = `<defs><linearGradient id="a1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5fe0b0" stop-opacity="0"/><stop offset=".12" stop-color="#8ff5cf"/><stop offset=".5" stop-color="#3fc99a" stop-opacity=".55"/><stop offset="1" stop-color="#8a6fe0" stop-opacity="0"/></linearGradient>
       <linearGradient id="a2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5fe0b0" stop-opacity="0"/><stop offset=".15" stop-color="#5fe0b0"/><stop offset=".55" stop-color="#a98cf0" stop-opacity=".6"/><stop offset="1" stop-color="#ff9cc4" stop-opacity="0"/></linearGradient>
       <filter id="af" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="3.2 1.6"/></filter></defs>`, stars = `<svg viewBox="0 -70 390 220" aria-hidden="true">${Array.from({ length: 22 }, () => `<circle cx="${(r() * 390).toFixed(0)}" cy="${(-68 + r() * 90).toFixed(0)}" r="${(0.5 + r() * 0.7).toFixed(1)}" fill="#eef6f5" opacity="${(0.35 + r() * 0.5).toFixed(2)}"/>`).join('')}</svg>`;
@@ -25,17 +25,36 @@
       return `<svg class="au au${n}" style="--o:${o}" viewBox="-30 -70 450 220" aria-hidden="true">${n ? '' : defs}<g filter="url(#af)">${rays}</g></svg>`; }).join('')}</div>`;
   }
 
+  // ---------- the mountains (v3.3, prototype OK'd by him): fractal ridges, a sunny and a shady side, snow caps, a forest in front ----------
+  const rng = rnd;
+  function jag(a,b,rough,r){let p=[a,b],amp=rough;for(let k=0;k<5;k++){const q=[p[0]];for(let i=1;i<p.length;i++){const m=[(p[i-1][0]+p[i][0])/2,(p[i-1][1]+p[i][1])/2+(r()-.5)*amp];q.push(m,p[i])}p=q;amp*=.52}return p}
+  const P=l=>l.map(([x,y])=>x.toFixed(1)+' '+y.toFixed(1)).join('L');
+  function range(c,rough,seed){const r=rng(seed);let l=[c[0]];for(let i=1;i<c.length;i++)l=l.concat(jag(c[i-1],c[i],rough,r).slice(1));return l}
+  function massif(c,seed,col,snow){ // c = valley, summit, valley, summit …
+    const r=rng(seed),segs=[];for(let i=1;i<c.length;i++)segs.push(jag(c[i-1],c[i],15,r));
+    const all=[c[0],...segs.flatMap(s=>s.slice(1))],B=222;let o=`<path d="M${c[0][0]} ${B}L${P(all)}V${B}Z" fill="${col[0]}"/>`;
+    for(let i=1;i<c.length-1;i+=2){const S=c[i],R=segs[i],L=segs[i-1],w=c[i+1][0]-S[0];
+      const spine=jag(S,[S[0]+w*.16,S[1]+(B-S[1])*.45],16,r).concat(jag([S[0]+w*.16,S[1]+(B-S[1])*.45],[S[0]-w*.1,B],22,r).slice(1));
+      o+=`<path d="M${P(R)}V${B}L${P(spine.slice().reverse())}Z" fill="${col[1]}"/>`;
+      // ribs: short lighter ridges on the sunny side
+      for(let k=0;k<2;k++){const a=L[Math.round(L.length*(.45+.24*k))],len=34+20*k;o+=`<path d="M${P(jag(a,[a[0]+12+8*k,a[1]+len],9,r))}" fill="none" stroke="${col[2]}" stroke-width="1.6" stroke-linecap="round"/>`}
+      if(snow&&S[1]<100){const d=snow*(100-S[1]+28)/60,cl=L.filter(p=>p[1]<S[1]+d),cr=R.filter(p=>p[1]<S[1]+d);if(cl.length>2&&cr.length>2){
+        const a=cr[cr.length-1],b=cl[0],mid=spine.find(p=>p[1]>S[1]+d*.95)||S,low=(u,v,n)=>Array.from({length:n-1},(_,j)=>{const t=(j+1)/n;return[u[0]+(v[0]-u[0])*t,u[1]+(v[1]-u[1])*t+(j%2?-d*.2:d*(.22+r()*.22))]});
+        o+=`<path d="M${P(cl)}L${P([mid])}L${P(low(mid,b,5))}Z" fill="#f3f8f7"/><path d="M${P(cr)}L${P(low(a,mid,5))}L${P([mid])}L${P(spine.filter(p=>p[1]<mid[1]).reverse())}Z" fill="#b4cbd4"/>`}}}
+    return o}
+  const fir=(x,y,h,f)=>{let d='';for(let i=0;i<4;i++){const t=y-h+h*.2*i,w=h*(.1+.062*i),b=t+h*.34;d+=`M${x} ${t.toFixed(1)}L${(x+w).toFixed(1)} ${b.toFixed(1)}Q${x} ${(b-h*.07).toFixed(1)} ${(x-w).toFixed(1)} ${b.toFixed(1)}Z`}return`<path d="${d}" fill="${f}"/>`};
+  function forest(y0,n,h,f,seed){const r=rng(seed);return Array.from({length:n},(_,i)=>{const x=(i+.2+r()*.7)*390/n;return fir(+x.toFixed(1),y0(x)+3,h*(.65+r()*.6),f)}).join('')}
   function ridge(s, lvl = 0) {
-    const r = rnd(7), W = 390, H = 150, tree = (x, y, h, lit) => {
-      const l = Array.from({ length: 3 }, (_, i) => `M${x} ${y - h + i * h * 0.24}L${x + h * (0.17 + i * 0.07)} ${y - h * 0.62 + i * h * 0.27}H${x - h * (0.17 + i * 0.07)}Z`).join('');
-      return `<path d="${l}" class="tr"/>${lit ? `<path d="M${x} ${y - h - 6}l1.8 4 4.2.4-3.2 2.8 1 4.2-3.8-2.3-3.8 2.3 1-4.2-3.2-2.8 4.2-.4z" fill="#ffc93d"/>${Array.from({ length: 7 }, (_, i) => `<circle cx="${(x + (r() - 0.5) * h * (0.14 + i * 0.045)).toFixed(1)}" cy="${(y - h * (0.8 - i * 0.105)).toFixed(1)}" r="1.9" fill="${HUES[i % 5]}" class="tw" style="animation-delay:${-(i * 0.7).toFixed(1)}s"/>`).join('')}` : ''}`; };
-    const snow = s === 'xmas' ? Array.from({ length: 26 }, () => `<circle cx="${(r() * W).toFixed(0)}" cy="-6" r="${(1 + r() * 1.5).toFixed(1)}" class="sn" style="animation-duration:${(7 + r() * 7).toFixed(1)}s;animation-delay:${(-r() * 14).toFixed(1)}s"/>`).join('') : '';
-    const cap = s === 'xmas' || s === 'ny' ? '<path d="M96 34L82 53l8-3 6 6 7-5 9 5z M262 20l-17 22 9-3 8 7 8-6 11 6z M349 52l-11 13 7-2 5 4 6-4 7 3z" class="cap"/>' : '';
-    return `<svg class="rg ${s}" viewBox="0 ${lvl ? -70 : 0} ${W} ${lvl ? H + 70 : H}" role="img" aria-label="${lvl ? 'Northern lights over ' : ''}Mountains${{ xmas: ' with a Christmas tree in the snow', ny: ', Happy New Year', halloween: ' under a pumpkin moon' }[s] || ''}">
-      ${s === 'halloween' ? '<g fill="#ff9a3d"><ellipse cx="318" cy="32" rx="22" ry="18"/></g><path d="M308 27l5 6h-9zM328 27l4 6h-9zM305 38q13 9 26 0l-5 0-3 3-3-3h-4l-3 3-3-3z" fill="#0b1a20"/>' : s === 'none' ? '<circle cx="318" cy="30" r="11" class="moon"/>' : ''}
-      <path d="M0 112L40 78 96 34 150 96 190 66 262 20 316 86 349 52 390 90V150H0Z" class="r1"/>${cap}
-      <path d="M0 128Q60 104 130 122T270 118T390 124V150H0Z" class="r2"/>
-      ${tree(34, 133, 30)}${tree(58, 138, 38)}${s === 'xmas' ? tree(196, 143, 66, true) : ''}${tree(322, 134, 34)}${tree(348, 139, 42)}${tree(302, 139, 24)}${snow}</svg>`;
+    const r = rnd(5), hill = (x) => 192 + 7 * Math.sin(x / 52 + 1) + 3 * Math.sin(x / 19), hill2 = (x) => 206 + 5 * Math.sin(x / 70 + 3), L = (f) => Array.from({ length: 40 }, (_, i) => [i * 10, f(i * 10)]), snowy = s === 'xmas' || s === 'ny';
+    const stars = lvl ? '' : Array.from({ length: 30 }, () => `<circle cx="${(r() * 390).toFixed(0)}" cy="${(30 + r() * 80).toFixed(0)}" r="${(0.5 + r() * 0.7).toFixed(1)}" fill="#eef6f5" opacity="${(0.3 + r() * 0.5).toFixed(2)}"/>`).join('');
+    const moon = lvl || s === 'ny' ? '' : s === 'halloween' ? '<g fill="#ff9a3d"><ellipse cx="333" cy="52" rx="21" ry="17"/></g><path d="M323 47l5 6h-9zM343 47l4 6h-9zM320 58q13 9 26 0l-5 0-3 3-3-3h-4l-3 3-3-3z" fill="#0b1a20"/>' : '<circle cx="333" cy="52" r="12" fill="#e9f0ee"/><circle cx="329" cy="49" r="2.6" fill="#cfdcd9"/><circle cx="337" cy="56" r="1.8" fill="#cfdcd9"/>';
+    const tree = s !== 'xmas' ? '' : fir(196, 212, 68, '#2f6a56') + '<path d="M196 135l2.3 5 5.4.6-4 3.7 1.1 5.3-4.8-2.7-4.8 2.7 1.1-5.3-4-3.7 5.4-.6z" fill="#ffc93d"/>' + Array.from({ length: 12 }, (_, i) => { const t = 0.22 + i * 0.063; return `<circle cx="${(196 + (r() - 0.5) * 68 * (0.1 + t * 0.42)).toFixed(1)}" cy="${(144 + 68 * t).toFixed(1)}" r="2.1" fill="${HUES[i % 5]}" class="tw" style="animation-delay:${-(i * 0.7).toFixed(1)}s"/>`; }).join('');
+    const fall = s !== 'xmas' ? '' : Array.from({ length: 28 }, () => `<circle cx="${(r() * 390).toFixed(0)}" cy="${lvl ? -6 : 24}" r="${(1 + r() * 1.4).toFixed(1)}" class="sn" style="animation-duration:${(8 + r() * 7).toFixed(1)}s;animation-delay:${(-r() * 14).toFixed(1)}s"/>`).join('');
+    const name = { xmas: ' with a Christmas tree in the snow', ny: ', Happy New Year', halloween: ' under a pumpkin moon' }[s] || '';
+    return `<svg class="rg ${s}" viewBox="0 ${lvl || s === 'ny' ? 0 : 30} 390 ${lvl || s === 'ny' ? 222 : 192}" role="img" aria-label="${lvl ? 'Northern lights over ' : ''}Mountains${name}">${stars}${moon}
+      <path d="M0 222L${P(range([[0, 128], [48, 104], [92, 124], [150, 92], [206, 122], [246, 100], [300, 126], [352, 98], [390, 118]], 13, 11))}V222Z" fill="#1a363f"/>
+      ${massif([[-30, 186], [92, 78], [158, 160], [238, 56], [318, 164], [368, 104], [430, 180]], 31, ['#2b525d', '#1d3d47', '#3a6773'], snowy ? 30 : 17)}
+      <path d="M0 222L${P(L(hill))}V222Z" fill="#17323a"/>${forest(hill, 34, 24, '#1d443f', 3)}<path d="M0 222L${P(L(hill2))}V222Z" fill="#102730"/>${forest(hill2, 19, 34, '#163833', 9)}${tree}${fall}</svg>`;
   }
 
   // ---------- fireworks on a canvas over the page: they never catch a tap ----------

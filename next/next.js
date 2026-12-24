@@ -266,7 +266,7 @@
     const pace = p ? (p.real ? `at your real ${HRS(p.perDay)} a day` : `at ${HRS(p.perDay)} a day${p.running ? '' : ' from ' + dm(cfg.start)}`) : '';
     const lbl = (i) => (i.exam ? i.name : i.item);
     const plan = !p ? '' : p.running ? (p.plan.length ? 'Today: ' + p.plan.map((i) => `${HRS(i.h)} ${esc(lbl(i))}`).join(', then ') : 'Today: nothing left') : `Holidays, nothing planned.${p.bonus ? ` Bonus: ${esc(lbl(p.bonus))}` : ''}`;
-    return el$(`<section class="trail">
+    const out = el$(`<section class="trail">
       ${p ? `<div class="tr-top"><p class="tr-v ${tone}">${over >= 0.5 ? `${HRS(over)} too much` : p.free < 8 ? 'Just fits' : 'It all fits'}</p><p class="tr-p">${over < 0.5 && p.free >= 0.5 ? `${HRS(p.free)} spare ` : ''}${pace}</p><p class="tr-now">${plan}</p></div>` : ''}
       <ol>${rows.map((i) => { const n = daysBetween(today, i.date), nz = i.course === '–';
         return `<li class="${i.exam ? 'exam' : ''}${n <= 7 ? ' soon' : ''}${far(i) ? ' far' : ''}"><span class="tr-d">${DM(i.date)}</span><span class="tr-i">${i.exam ? ico('flag') : nz ? ico('plane') : '<i></i>'}</span>
@@ -274,12 +274,20 @@
           ${i.exam && i.share != null ? `<span class="tr-bar"><i style="width:${Math.round(i.share * 100)}%"></i></span>` : ''}</span>
           <span class="tr-r"><b>${n === 0 ? 'today' : n + ' d'}</b>${i.share != null ? `<small>${i.left < 0.05 ? 'done' : HRS(i.left) + ' left'}</small>` : ''}</span></li>`; }).join('')}</ol>${nFar ? `<button class="linkish" data-far>Show ${nFar} smaller thing${nFar > 1 ? 's' : ''}</button>` : ''}
       ${p?.move ? `<p class="tr-move"><b>I’d move ${esc(p.move.name)} to ${dm(p.move.next)}.</b> ${p.move.after < -0.5 ? `Still ${HRS(-p.move.after)} too much after that.` : 'Then it fits.'}${p.move.note ? ' ' + esc(p.move.note) : ''} Your call.</p>` : ''}</section>`);
+    out.rows = rows; out.head = { text: p ? (over >= 0.5 ? `${HRS(over)} too much` : p.free < 8 ? 'Just fits' : 'It all fits') : 'Your exams', tone, sub: p ? (over < 0.5 && p.free >= 0.5 ? `${HRS(p.free)} spare ` : '') + pace : '' };
+    return out;
+  }
+  // the same rows as a map (default) or as the list: he hates scrolling, the map fits one screen
+  function trailMap(el) {
+    const r = el.rows, short2 = (i) => CFG.graphNames?.[i.course] || CFG.graphNames?.[i.name] || i.name, ex = r.filter((i) => i.exam), trip = r.find((i) => i.course === '–' && (!ex.length || i.date > ex[ex.length - 1].date)); if (!ex.length || !window.examMap) return;
+    let view = LS.get('trailView', 'map'); const sw = el$('<button class="linkish tr-sw"></button>'), show = () => { const m = view === 'map'; el.classList.toggle('map', m); sw.textContent = m ? (ex.length > 8 ? `Show as list (${ex.length - 8} more)` : 'Show as list') : 'Show as map'; el.querySelector('.xm')?.remove(); if (m) el.prepend(window.examMap({ today: DATA.today, exams: ex.slice(0, 8).map((i) => ({ name: short2(i), date: i.date, left: i.left ?? null, share: i.share || 0 })), small: r.filter((i) => !i.exam && i !== trip).map((i) => i.date), trip: trip && { name: trip.item.split(':')[0].replace(/[^\p{L}\d\s-]/gu, '').trim(), date: trip.date }, head: el.head })); };
+    el.querySelector('ol').after(sw); sw.addEventListener('click', () => { view = view === 'map' ? 'list' : 'map'; LS.set('trailView', view); show(); }); show();
   }
   const study0 = window.renderStudy;
   window.renderStudy = function () {
     study0();
     const root = $('#study-over'); if (root.hidden) return;
-    const t = trail(); if (t) { t.querySelector('[data-far]')?.addEventListener('click', (e) => { t.classList.add('all'); e.target.remove(); }); root.querySelector('#exam-card')?.remove(); root.querySelector('[data-id=exams]')?.remove(); root.prepend(t); }
+    const t = trail(); if (t) { t.querySelector('[data-far]')?.addEventListener('click', (e) => { t.classList.add('all'); e.target.remove(); }); root.querySelector('#exam-card')?.remove(); root.querySelector('[data-id=exams]')?.remove(); root.prepend(t); trailMap(t); }
     const conn = root.querySelector('#conn-card'); conn?.addEventListener('click', () => conn.classList.toggle('more')); // numbers per course: tap
     const runs = root.querySelector('#loot-study'); if (runs) root.appendChild(runs); // the log of past sessions goes last
   };

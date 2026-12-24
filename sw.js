@@ -1,9 +1,9 @@
 // Caches the app shell so it opens offline; data always comes fresh from GitHub (app.js keeps the last copy).
-const SHELL = 'stats3-v3'; // bump together with APP_V in app.js
+const SHELL = 'stats3-v4'; // bump together with APP_V in app.js
 const FILES = ['./', 'index.html', 'style.css', 'v2.css', 'app.js', 'log.js', 'v2.js', 'plan.js', 'update.js', 'pics.js', 'body.js', 'graph.js', 'loot.js', 'vendor/d3-force.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
-  'old/', 'old/index.html', 'next/', 'next/index.html', 'next/next.css', 'next/next.js', 'next/icons.js', 'next/today.js', 'next/season.js', ...['barlow-latin-400', 'barlow-latin-500', 'barlow-latin-600', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700'].map((f) => `next/fonts/${f}-normal.woff2`)];
+  'old/', 'old/index.html', 'next/', 'next/index.html', 'next/next.css', 'next/next.js', 'next/icons.js', 'next/today.js', 'next/water.js', 'next/map.js', 'next/season.js', ...['barlow-latin-400', 'barlow-latin-500', 'barlow-latin-600', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700'].map((f) => `next/fonts/${f}-normal.woff2`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES))); self.skipWaiting(); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^stats2?-/.test(k) && k !== SHELL).map((k) => caches.delete(k))))); self.clients.claim(); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^stats\d*-/.test(k) && k !== SHELL).map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;

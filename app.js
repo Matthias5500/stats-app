@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v3.2'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v3.3'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -197,6 +197,9 @@ window.habitInto = habitInto; window.mouthCount = mouthCount;
 const sleepHours = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return (h < 12 ? h + 24 : h) + m / 60; };
 const fmtClock = (x) => `${String(Math.floor(x) % 24).padStart(2, '0')}:${String(Math.round((x % 1) * 60) % 60).padStart(2, '0')}`;
 
+// tracker.md topic tables: | Topic | Status | Last reviewed | Recall | Last score | Next review | … → what's due when (graph: due dots)
+const reviewRows = (md) => { const out = []; let sec = ''; for (const l of String(md || '').split('\n')) { if (l.startsWith('## ')) { sec = l.slice(3); continue; } if (l[0] !== '|') continue; const c = l.split('|').map((x) => x.trim()), d = (c[6] || '').match(/^\d{4}-\d\d-\d\d/); if (d) out.push({ sec, topic: c[1].slice(0, 90), next: d[0] }); } return out; };
+
 // ---------- load everything ----------
 async function load(range) {
   const cfgText = await gh('stats.json');
@@ -279,7 +282,7 @@ async function load(range) {
   const twice = (r) => { const w = words(r.what), i = byHand.findIndex((s) => s.date === r.date && s.eur.toFixed(2) === Number(r.eur).toFixed(2) && [...words(s.what)].some((x) => w.has(x))); if (i < 0) return false; byHand.splice(i, 1); return true; };
   for (const r of spendLog) if (r.date > lastImport && Number(r.eur) && !twice(r)) spends.push({ date: r.date, what: r.what, cat: r.category, eur: Number(r.eur) });
 
-  return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, trackerMd: (deadlineText || '').split('\n').filter((l) => /^(## |\|)/.test(l)).map((l) => (l[0] === '|' ? l.split('|').slice(0, 3).join('|') : l)).join('\n'), // only what plan.js needs
+  return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, reviews: reviewRows(deadlineText), trackerMd: (deadlineText || '').split('\n').filter((l) => /^(## |\|)/.test(l)).map((l) => (l[0] === '|' ? l.split('|').slice(0, 3).join('|') : l)).join('\n'), // only what plan.js needs
      kitchen: kitchenText || '', homeMd: homeText || '', questions: csv(questionsText), pieces: csv(piecesText), gymNotes: csv(gymNotesText), agentLog: csv(agentLogText), dontAsk: csv(dontAskText), loopStats: (() => { try { return loopStatsText ? JSON.parse(loopStatsText) : null; } catch { return null; } })(), sched, cfg: CFG, fetched: Date.now() };
 }
 

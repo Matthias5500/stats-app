@@ -33,7 +33,7 @@
   // ---------- a redraw from the background (save done, fresh data) waits while there's typed text on the page; his own taps always go through ----------
   let userAt = 0, waitingDraw = false;
   for (const ev of ['click', 'submit', 'popstate']) addEventListener(ev, () => { userAt = performance.now(); }, true);
-  const typedText = () => $$('.page:not([hidden]) :is(input:not([type=checkbox]):not([type=button]), textarea)').some((f) => f.id !== 'any' && f.value !== f.defaultValue);
+  const typedText = () => $$('.page:not([hidden]) :is(input:not([type=checkbox], [type=button], [type=range], [type=color]), textarea)').some((f) => f.id !== 'any' && f.value !== f.defaultValue);
   window.holdDraw = () => { if (performance.now() - userAt < 400 || !typedText()) { waitingDraw = false; return false; } waitingDraw = true; window.renderSavebar(); return true; };
   setInterval(() => { if (waitingDraw && !typedText()) { waitingDraw = false; render(); } }, 2000);
   // the big button follows the clock: look again every minute and when the app comes back

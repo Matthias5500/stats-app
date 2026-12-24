@@ -398,7 +398,7 @@
     const rgbOf = (col) => { if (!rgbCache.has(col)) { const c2 = document.createElement('canvas').getContext('2d'); c2.fillStyle = col; const v = c2.fillStyle, m = v.match(/^#(..)(..)(..)$/), r = m ? m.slice(1).map((h) => parseInt(h, 16)) : (v.match(/[\d.]+/g) || [128, 128, 128]).slice(0, 3).map(Number); rgbCache.set(col, r); } return rgbCache.get(col); };
     const withA = (col, a) => { const [r, g2, b] = rgbOf(col); return `rgba(${r},${g2},${b},${a})`; };
     const glowW = (col) => { const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }, [r, g2, b] = rgbOf(col).map(lin), Y = 0.2126 * r + 0.7152 * g2 + 0.0722 * b, Ls = Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y; return clamp((60 / Math.max(Ls, 20)) ** 2.2, 0.3, 2); };
-    const mark = () => { if (!V.dirty) { V.dirty = true; requestAnimationFrame(draw); } };
+    const mark = () => { if (V.skin?.on()) { V.skin.wake(); return; } if (!V.dirty) { V.dirty = true; requestAnimationFrame(draw); } };
     V.mark = mark;
     const lookTxt = () => { root.querySelector('.g-look-txt').textContent = LOOKS.find(([k]) => k === gs().look)[2]; };
     lookTxt();
@@ -411,8 +411,8 @@
     root.querySelector('.g-search').addEventListener('input', (e) => { V.q = norm(e.target.value.trim()); mark(); });
     // Enter = zoom to the matches (12.12); ⌖ fits the matches too while a search is typed
     root.querySelector('.g-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fit(); mark(); e.target.blur(); } });
-    root.querySelector('[data-g=fit]').addEventListener('click', () => { fit(); mark(); });
-    root.querySelector('[data-g=set]').addEventListener('click', () => settingsSheet(V));
+    root.querySelector('[data-g=fit]').addEventListener('click', () => { if (V.skin?.fit()) return; fit(); mark(); });
+    root.querySelector('[data-g=set]').addEventListener('click', () => { if (!V.skin?.settings()) settingsSheet(V); });
     // fullscreen (8.12, his ask): the graph covers the whole screen (CSS overlay, works on every phone) and, where the
     // browser allows it (desktop, Android), also real fullscreen without browser bars. ⛶ / ✕ / Esc / back gesture exits.
     const fullBtn = root.querySelector('[data-g=full]');
@@ -469,7 +469,7 @@
     };
     V.levelKs = levelKs;
     const resize = () => {
-      const r = stage.getBoundingClientRect(), ow = V.w || prev?.w, oh = V.h || prev?.h; V.dpr = window.devicePixelRatio || 1; V.w = r.width; V.h = r.height;
+      const r = stage.getBoundingClientRect(), ow = V.w || prev?.w, oh = V.h || prev?.h; V.dpr = V.skin ? Math.min(2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1; V.w = r.width; V.h = r.height;
       canvas.width = Math.round(r.width * V.dpr); canvas.height = Math.round(r.height * V.dpr); canvas.style.width = r.width + 'px'; canvas.style.height = r.height + 'px';
       if (!V.w || !V.h) return;
       if (!V.L) { relayout(); if (prev?.look === V.L.look && V.L.sim) adopt(prev.pos); }
@@ -532,7 +532,7 @@
       let best = null, bd = Infinity;
       for (const d of g.dots) {
         if (!visible(d) || faded(d)) continue;
-        const dx = d.x * V.cam.k + V.cam.x - sx, dy = d.y * V.cam.k + V.cam.y - sy, dist = Math.hypot(dx, dy);
+        const dx = d.x * V.cam.k + V.cam.x + (d.ox || 0) - sx, dy = d.y * V.cam.k + V.cam.y + (d.oy || 0) - sy, dist = Math.hypot(dx, dy);
         if (dist < dotR(d) + 10 && dist < bd) { bd = dist; best = d; }
       }
       return best;
@@ -541,7 +541,7 @@
     // pointers: 1 = pan, 2 = pinch; a short press without movement = tap
     const ptr = new Map(); let gesture = null;
     canvas.addEventListener('pointerdown', (e) => {
-      canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
+      canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]); V.skin?.down(e.offsetX, e.offsetY);
       if (ptr.size === 1) gesture = { kind: 'press', x: e.offsetX, y: e.offsetY, hit: pick(e.offsetX, e.offsetY), cam: { ...V.cam } };
       else if (ptr.size === 2) { release(); const [a, b] = [...ptr.values()]; gesture = { kind: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; }
     });
@@ -556,19 +556,21 @@
       }
       const dx = e.offsetX - gesture.x, dy = e.offsetY - gesture.y;
       if (gesture.kind === 'press' && Math.hypot(dx, dy) > 5) {
-        if (gesture.hit && V.L.sim) { gesture.kind = 'drag'; dragging = gesture.hit; V.L.sim.alphaTarget(0.25).alpha(Math.max(V.L.sim.alpha(), 0.25)); kick(); }
-        else gesture.kind = 'pan';
+        if (gesture.hit && V.L.sim) { gesture.kind = 'drag'; dragging = gesture.hit; V.skin?.drag(dragging); V.L.sim.alphaTarget(0.25).alpha(Math.max(V.L.sim.alpha(), 0.25)); kick(); }
+        else gesture.kind = V.skin?.stirs() ? 'stir' : 'pan';
       }
       if (gesture.kind === 'drag') { if (dragging) { const [wx, wy] = toWorld(e.offsetX, e.offsetY); dragging.fx = wx; dragging.fy = wy; } return; }
-      if (gesture.kind === 'pan') { V.cam.x = gesture.cam.x + dx; V.cam.y = gesture.cam.y + dy; V.moved = true; mark(); }
+      if (gesture.kind === 'stir') { V.skin.stir(e.offsetX, e.offsetY); return; }
+      if (gesture.kind === 'pan') { V.skin?.stir(e.offsetX, e.offsetY, 0.3); V.cam.x = gesture.cam.x + dx; V.cam.y = gesture.cam.y + dy; V.moved = true; mark(); }
     });
     const up = (e) => {
       ptr.delete(e.pointerId);
       if (gesture?.kind === 'drag') release();
+      if (ptr.size === 0) V.skin?.up();
       if (gesture?.kind === 'press' && ptr.size === 0) {
         const hit = gesture.hit;
         V.sel = hit ? conceptOf(hit).id : null; mark();
-        if (hit) hit.kind === 's' ? claimSheet(V, hit.parent, hit) : nodeSheet(V, hit);
+        if (V.skin?.tap(gesture.x, gesture.y, hit)) { /* card on the water instead of a full sheet */ } else if (hit) hit.kind === 's' ? claimSheet(V, hit.parent, hit) : nodeSheet(V, hit);
       }
       if (ptr.size === 0) gesture = null;
       else if (ptr.size === 1 && gesture?.kind !== 'drag') { const [p] = [...ptr.values()]; gesture = { kind: 'pan', x: p[0], y: p[1], cam: { ...V.cam } }; }
@@ -597,7 +599,7 @@
     V.trail = prev?.trail || null; V.oldTrail = null;
     const TRAIL_OUT = 1600;
     let fxOn = false;
-    const fxLoop = () => { const t = performance.now(); V.fx = V.fx.filter((f) => t < f.t0 + f.dur); if (V.oldTrail && t > V.oldTrail.t0 + TRAIL_OUT) V.oldTrail = null; draw(); if (V.fx.length || V.oldTrail || g.dots.some((d) => d._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
+    const fxLoop = () => { const t = performance.now(); for (const d of g.dots) if (d._fade && t > d._fade.t0 + 2300) d._fade = null; /* off screen nobody else clears it */ V.fx = V.fx.filter((f) => t < f.t0 + f.dur); if (V.oldTrail && t > V.oldTrail.t0 + TRAIL_OUT) V.oldTrail = null; draw(); if (V.fx.length || V.oldTrail || g.dots.some((d) => d._fade)) requestAnimationFrame(fxLoop); else { fxOn = false; draw(); } };
     const fxKick = () => { if (!fxOn) { fxOn = true; requestAnimationFrame(fxLoop); } };
     const statusCol = (st) => V.colors[STATUS[st] || 'muted'];
 
@@ -653,7 +655,7 @@
         V.trail.src.push([s.id, statusCol(ch.to)]);
         out.push({ n: s, ...ch });
       });
-      V.unl = calcUnl(); fxKick();
+      V.unl = calcUnl(); fxKick(); V.skin?.changed(out);
       return out;
     };
 
@@ -782,7 +784,7 @@
 
     // ---------- draw ----------
     function draw() {
-      V.dirty = false;
+      V.dirty = false; if (V.skin?.on()) { V.skin.wake(); return; }
       if (!V.cam || !V.w || !V.L) return;
       const s = gs(), c = V.colors, L = V.L, k = V.cam.k, dpr = V.dpr;
       const sx = (x) => x * k + V.cam.x, sy = (y) => y * k + V.cam.y;
@@ -963,8 +965,11 @@
       V.last = probe;
     }
     V.draw = draw;
-    V.focus = (id) => { const n = g.cById.get(id); if (!n || !V.cam) return; V.sel = id; const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[ci] * 1.2); V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; V.moved = true; mark(); };
-    V.restyle = () => { css(); if (!V.L || !V.w) resize(); mark(); };
+    V.focus = (id) => { const n = g.cById.get(id); if (!n || !V.cam) return; if (V.skin) { V.skin.focus(n); return; } V.sel = id; const ks = levelKs(), ci = V.L.levels.indexOf('concept'), k = Math.max(V.cam.k, ks[ci] * 1.2); V.cam.k = k; V.cam.x = V.w / 2 - n.x * k; V.cam.y = V.h / 2 - n.y * k; V.moved = true; mark(); };
+    V.restyle = () => { css(); V.skin?.paint(); if (!V.L || !V.w) resize(); mark(); };
+    // skin (v3.3, next/water.js, only in the new look): takes over drawing + feel, everything else in here stays in charge
+    const setLook = (lk) => { saveGs({ look: lk }); root.querySelectorAll('[data-look]').forEach((x) => x.classList.toggle('on', x.dataset.look === lk)); lookTxt(); relayout(); fit(); mark(); };
+    if (window.graphSkin) V.skin = window.graphSkin(V, { root, stage, canvas, ctx, conceptOf, qState, qAlpha, levelKs, dotR, bounds, setLook, drawFx, drawTrailLinks, drawTrailRings, placeNow, nodeSheet, claimSheet, plain, lastTouch, gs, saveGs });
     V.updateNow();
     V.relayout = relayout;
     // test hooks (tools/graph-check.mjs): show one look at one label level, centred on a busy spot

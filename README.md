@@ -74,3 +74,13 @@ Idea from a TikTok he sent (24.12.2026). `next/season.js`: from 17:00 to 04:00 t
 
 ## Passive tree view removed (v3.2)
 His "I literally never use the weird tree" (24.12.2026). `tree.js` + `tree.css` are in git history (last in v3.1). Locked and unlockable concepts still show in the graph.
+
+## The living graph, exam map, new mountains (v3.3)
+Prototypes he tried and loved on 24.12.2026 ("suspended in water", "insanely smooth"), then "go nuts".
+- **`next/water.js`** = a skin over `graph.js` (`window.graphSkin`, hooks via `V.skin`; without the file graph.js draws as before, `/old/` does). Model, layout, camera, search, live changes stay in graph.js. Fluid on a 9 px grid + a steady current that bends around courses and dots; flow lines take the colour of the dots they pass; algae = light on a 5 px grid that wakes where water moves (+ plankton sparks), solid dots glow all the time (reef). Dots only get a screen offset, the layout is never touched.
+- **Using it:** whole graph in view = a finger stirs, zoomed in = it moves the map, pinch = zoom, double tap = closer, tap a course = fly there, tap a dot = card (Open / Review it → a Claude session with `drill`). Search: list of hits, tap = fly there. Names curve around courses and, zoomed in, around each concept; statements wrap to 3–5 lines.
+- **Time travel** (clock button): `files.graphHistory` CSV, day by day. **Due** chip + breathing dots (`DATA.reviews` from the tracker tables). **Today** chip: today's dots one after the other, plays once when there's something new.
+- Settings panel in the lower half: water, 8 palettes + own colours, names, layout, courses. Saved on the device (`water`, `waterMine`).
+- **Battery:** half speed after 25 s without a touch, stops after 3 min, never runs when hidden or under a sheet; fewer light lines when a phone is slow; reduced motion = still picture.
+- `next/map.js`: exams as a hiking map on one screen ("too much friction" to scroll), "Show as list" switches. `next/season.js`: fractal mountains with sunny and shady sides.
+- Review found 12 bugs, all fixed: among others a loop that never stopped after an off-screen change, fullscreen, water reset on every resize.
