@@ -15,6 +15,7 @@ window.renderTodayPage = function () {
   drawUpdateCard(isToday);
   drawQuestions(isToday);
   drawSched(k, isToday);
+  window.drawPicture?.($('#pic-day'), k);
   $('#today').hidden = !isToday;
   if (isToday) window.renderToday();
   const body = $('#day-body');
@@ -256,6 +257,7 @@ window.renderStudy = function () {
   { const ex = window.examCard?.(DATA, CFG.examCard); if (ex) root.appendChild(ex); }
   { const lc = document.createElement('article'); lc.id = 'loot-study'; root.appendChild(lc); window.renderLootCard?.('#loot-study', true); }
   for (const id of ['streak', 'exams']) { const def = CARDS.find((c) => c.id === id); root.appendChild(fullCard(def, run(def, ctx), ctx)); }
+  { const g = window.pictureGallery?.(DATA.today); if (g) root.appendChild(g); }
   const el = document.createElement('article'); el.className = 'card'; el.id = 'conn-card';
   el.innerHTML = '<h2>Connected statements</h2><p class="sub">Loading the graph…</p>';
   root.appendChild(el);

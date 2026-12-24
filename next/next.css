@@ -192,3 +192,6 @@ body:not([data-page=today]) #day-head, body[data-page=today] #page-title { displ
 [data-theme=next] .quick .bdg { right: 3px; top: 4px; }
 @media (max-width: 375px) { [data-theme=next] .icon-btn { width: 38px; } [data-theme=next] .top { gap: 0; } .d-btn b, [data-theme=next] .page-title { font-size: 29px; } .d-btn span { font-size: 19px; } [data-theme=next] .range button { min-width: 0; padding: 7px 8px; } }
 @media (max-width: 345px) { .d-btn span { display: none; } [data-theme=next] .icon-btn { width: 34px; } [data-theme=next] .range button { padding: 7px 6px; font-size: 13px; } }
+#pic-day:empty { display: none; }
+[data-theme=next] .pic { padding: 14px; } [data-theme=next] .pic-a { padding: 0; margin-top: 4px; } [data-theme=next] .pic-l b { font: 700 25px/1.1 var(--num); margin-bottom: 2px; } [data-theme=next] .pic-big .pic-a { padding: 10px; }
+[data-theme=next] .pic-g button { background: var(--up) !important; }

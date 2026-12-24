@@ -234,3 +234,10 @@ body.g-full-on .nav, body.g-full-on nav { visibility: hidden; }
 .u-big { align-items: center; text-align: center; padding: 20px 14px; border-color: var(--good); } .u-big b { font-size: 56px; line-height: 1.15; font-weight: 400; } .u-big span { font-size: 22px; font-weight: 750; }
 .u-note { margin: 0; font-size: 14px; color: var(--muted); text-align: center; }
 .u-old { display: block; margin: 6px auto 0; padding: 6px 12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; }
+
+/* picture of the day (pics.js, v2.24): the drawings are made for a dark ground, so they keep one in every theme */
+.pic { cursor: default; } .pic-a, .pic-g button { background: #132830 !important; border-radius: 14px; } .pic-a { padding: 8px; margin-top: 8px; } .pic svg, .pics svg { display: block; width: 100%; height: auto; }
+.pic-l, .sheet .pic-l { margin: 10px 0 0; color: var(--fg); font-size: 16px; line-height: 1.4; } .pic-l b { display: block; font-size: 19px; }
+.pic-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; } .pic-g button { padding: 6px 6px 10px; border: 0; color: #eef6f5; } .pic-g span { display: block; font-size: 13px; margin-top: 4px; }
+#pic-day:empty { display: none; }
+.key { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; }

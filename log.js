@@ -186,7 +186,7 @@ const BUTTONS = [
   { id: 'shower', icon: '🚿', label: 'Shower', act: () => habit('shower', '1', 'shower'), badge: (t) => t.showers && (t.showers > 1 ? t.showers : '✓') },
   { id: 'caffeine', icon: '☕', label: 'Caff', act: () => habit('caffeine', '1', 'caffeine'), badge: (t) => t.caffeine || '' },
   { id: 'food', icon: '🍽️', label: 'Food', act: () => openNote('food'), badge: () => pendingNotes('food') ? '⏳' + pendingNotes('food') : '' },
-  { id: 'dump', icon: '💭', label: 'Dump', act: () => openNote('dump'), badge: () => pendingNotes('dump') ? '⏳' + pendingNotes('dump') : '' },
+  { id: 'dump', icon: '💭', label: 'Dump', act: () => openBoard(), badge: () => pendingNotes('dump') ? '⏳' + pendingNotes('dump') : '' },
   { id: 'gym', icon: '🏋️', label: 'Gym', act: () => openGym(), badge: (t) => (LS.get('workout', null) ? '●' : t.gym && '✓'), live: () => !!LS.get('workout', null),
     smart: () => !!LS.get('workout', null) },
   { id: 'run', icon: '🏃', label: 'Run', act: () => openRun(), badge: (t) => t.run && '✓' },
@@ -243,6 +243,17 @@ function openUnsaved() {
   });
 }
 
+// 💭 Dump = the real board with the cursor in the field (his note 13.11: the button should lead to the dump section)
+function openBoard() { document.querySelector('.nav [data-tab=notes]').click(); setTimeout(() => $('#nb-text')?.focus(), 60); }
+
+// what's in for today already: logged food + food notes boss hasn't read yet (his note 13.11)
+function eatenToday() {
+  const k = nowKey(), rows = (DATA.foodRows || []).filter((r) => r.date === k), wait = [...(DATA.notes || []).filter((n) => n.kind === 'food' && n.date === k && !n.done), ...staged().filter((i) => i.kind === 'notes' && i.op === 'add' && i.rows[0][2] === 'food' && i.rows[0][0] === k).map((i) => ({ time: i.rows[0][1], text: i.rows[0][3] }))];
+  if (!rows.length && !wait.length) return '';
+  const s = (f) => Math.round(rows.reduce((a, r) => a + (Number(r[f]) || 0), 0));
+  return `<h3 class="dh">Today so far${rows.length ? ` · ${s('protein_g')} g protein · ${s('kcal').toLocaleString('en')} kcal` : ''}</h3><ul class="list dl">${rows.map((r) => `<li><span>${r.time ? `<small>${esc(r.time)}</small> ` : ''}${esc(r.item)}</span><span>${Math.round(Number(r.protein_g) || 0)} g</span></li>`).join('')}${wait.map((n) => `<li><span><small>${esc(n.time || '')}</small> ${esc(n.text)}</span><span>⏳</span></li>`).join('')}</ul>`;
+}
+
 // ---------- quick notes: rough food descriptions + brain dumps; boss turns them into real entries in the next session ----------
 function openNote(kind) {
   const food = kind === 'food';
@@ -250,7 +261,7 @@ function openNote(kind) {
     <p class="sub">${food ? 'Rough is fine ("2 Semmel with ham + a coffee"). Boss estimates kcal + protein next session.' : 'Anything. Boss files it next session and tells you where it went.'}</p>
     <textarea id="n-text" rows="${food ? 3 : 7}" placeholder="${food ? 'what did you eat?' : 'dump it here…'}"></textarea>
     ${food ? '<label for="n-time">Eaten earlier? (leave empty = now)</label><input id="n-time" type="time">' : ''}
-    <button class="primary" id="n-save">Save note</button>`, (r) => {
+    <button class="primary" id="n-save">Save note</button>${food ? eatenToday() : ''}`, (r) => {
     setTimeout(() => r.querySelector('#n-text').focus(), 50);
     r.querySelector('#n-save').addEventListener('click', () => {
       const text = r.querySelector('#n-text').value.trim();

@@ -43,3 +43,7 @@ v2.18.2: statements with their own marker get their own glow (same radial-gradie
 - **Peaks:** study per day, height = minutes, snow from 3 h. **Trail:** exam card + "Coming up" in one line of dates. **Stats:** all four areas on one page. **Home:** chores as tiles that fill up until due.
 - Going live = moving these files to the root (paths `../`), then deleting `next/`. `tools/smoke.sh` tests both. Don't put `data-tab` on anything but the nav buttons: the shared code finds them by it.
 - v2.23: a spend typed into the app that also stands in the money table (same day + amount) counts once.
+
+## Picture of the day + three old wishes (v2.24)
+`pics.js`, used by both looks: `stats.json` → `pictures: [{ title, dir, start }]`. `dir` in the data repo holds `index.json` (`n`, `file`, `title`, `line`) + SVGs; day `start` shows picture 1, and so on. One tile on Today, the ones already shown stay as a gallery in Study → Overview. SVGs are stripped to plain shapes before they get into the page.
+Also: mood and energy side by side in one chart (`pairBars`), the food sheet lists what's in for today, 💭 Dump opens the Notes board with the cursor in the field.

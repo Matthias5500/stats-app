@@ -191,7 +191,7 @@
   window.renderTodayPage = function () {
     if (!DATA || !CFG.files) return;
     const today = DATA.today, k = window.viewDay || today, isToday = k === today;
-    drawDayHead(k, isToday); drawWheel(k, isToday); drawToday2(isToday); drawQuestions(isToday); drawSched(k, isToday);
+    drawDayHead(k, isToday); drawWheel(k, isToday); drawToday2(isToday); drawQuestions(isToday); drawSched(k, isToday); window.drawPicture?.($('#pic-day'), k);
     const lt = $('#loot-today'); lt.hidden = !isToday; if (isToday) window.renderLootCard?.('#loot-today', false);
     $('#today').hidden = !isToday; if (isToday) window.renderToday();
     const body = $('#day-body'); body.innerHTML = isToday && !Object.keys(DATA.days[k] || {}).length ? '' : dayBody(k, isToday); wire(body);

@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.23'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v2.24'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -340,6 +340,14 @@ function sleepChart(nights) {
   // y-axis on the left: clock time at each grid line (top = evening, bottom = midday)
   const lab = [20, 24, 28, 32, 36].map((t) => `<span style="top:${(y(t) / Hh) * 100}%">${String(t % 24).padStart(2, '0')}:00</span>`).join('');
   return `<div class="sleep-wrap"><div class="sleep-y" aria-hidden="true">${lab}</div>${s}</svg></div>`;
+}
+
+// mood + energy side by side, one pair per day (his note 13.11: "mood and energy in the same graph")
+function pairBars(a, b, { max = 5, colA = 'var(--accent)', colB = 'var(--warn)' } = {}) {
+  const W = 300, Hh = 60, bw = W / a.length, w = Math.max(1, bw * 0.34), rx = Math.min(3, w * 0.3), h = (v) => (v / max) * (Hh - 4);
+  const bar = (v, i, x, c) => (v ? `<rect class="bar" data-b="${i}" style="animation-delay:${Math.min(i, 30) * 25}ms" pointer-events="none" x="${x}" y="${Hh - h(v)}" width="${w}" height="${h(v)}" rx="${rx}" fill="${c}"/>` : '');
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh + 10}" preserveAspectRatio="none" role="img" aria-label="mood and energy per day">${a.map((v, i) => { const x = i * bw;
+    return `<rect data-i="${i}" x="${x}" y="0" width="${bw}" height="${Hh}" fill="transparent"/>${v || b[i] ? bar(v, i, x + bw * 0.14, colA) + bar(b[i], i, x + bw * 0.52, colB) : `<rect x="${x + bw * 0.15}" y="${Hh - 1}" width="${bw * 0.7}" height="1" fill="var(--line)"/>`}`; }).join('')}</svg>`;
 }
 
 // ---------- gym: one session per day, duration, weekly minutes, per-exercise progress ----------
@@ -851,8 +859,8 @@ const CARDS = [
     const am = avg(m.filter((n) => n != null)), ae = avg(e.filter((n) => n != null));
     const face = (n) => ['', '😣', '🙁', '😐', '🙂', '😄'][Math.round(n)] || '';
     return { big: am == null ? '—' : `${am.toFixed(1)} ${face(am)}`, unit: '/5 mood',
-      sub: am == null ? 'rate it at 😴 Goodnight' : `energy ${ae == null ? '—' : ae.toFixed(1) + '/5'} · ${m.filter((n) => n != null).length} days rated`,
-      chart: bars(m, { max: 5, cls: (n) => (n >= 4 ? 'var(--good)' : n >= 3 ? 'var(--accent)' : n >= 2 ? 'var(--warn)' : 'var(--bad)') }),
+      sub: am == null ? 'rate it at 😴 Goodnight' : `<i class="key" style="background:var(--accent)"></i>mood <i class="key" style="background:var(--warn)"></i>energy ${ae == null ? '—' : ae.toFixed(1) + '/5'} · ${m.filter((n) => n != null).length} days rated`,
+      chart: pairBars(m, e),
       tap: (i) => { const d = x.days[x.dates[i]] || {}; return d.mood || d.energy ? `${short(x.dates[i])}: mood ${d.mood ?? '—'}/5 ${face(d.mood || 0)} · energy ${d.energy ?? '—'}/5` : `${short(x.dates[i])}: not rated`; } };
   } },
   { id: 'caffeine', title: 'Caffeine', render(x) {
