@@ -1,6 +1,6 @@
 // Study time as lights (v3.4, prototype he loved 24.12.2026: "I love that clock"): one light = one tracked study minute (DATA.lights, app.js).
-// Stats → Study has a tile with the clock, tap = full screen. The same lights play the big moment: exam passed, new streak record, every 100 hours. Rare on purpose.
-// The flight runs on the graphics chip; pos() is the same path in JS, for interrupting a flight and for browsers without WebGL. Try a moment: ?win=exam|streak|hours
+// Stats → Study has a tile with the clock, tap = full screen. The same lights play the big moment: new ECTS, new streak record, every 100 hours. Rare on purpose.
+// The flight runs on the graphics chip; pos() is the same path in JS, for interrupting a flight and for browsers without WebGL. Try a moment: ?win=ects|streak|hours
 (function () {
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 const PHI = .6180339887, HUES = ['#8ecbff', '#5fe0b0', '#ffc93d', '#ff8a5c', '#ff9cc4', '#cfb0ff', '#f2f0a0', '#7ad3e0', '#d9a37a', '#b5e36b'], GREY = '#a3bac0';
@@ -272,10 +272,12 @@ window.swarmTile = function () {
   b.onclick = () => open({ view: LS.get('swarmView', 'clock') }); return b;
 };
 
-// ---- what counts as big: exam passed, longer streak than ever, every 100 hours (exit checks don't, his call 24.12.2026) ----
-const GRADE = { 1: 'Sehr gut', 2: 'Gut', 3: 'Befriedigend', 4: 'Genügend' };
-function wins(D) {
-  const out = (D.passed || []).map((e) => ({ id: `exam:${e.course}:${e.date}`, big: String(e.grade), title: 'Exam passed', note: `${CFG.graphNames?.[e.course] || e.course.replace(/\s*\(.*\)$/, '')}: ${GRADE[e.grade]}` }));
+// ---- what counts as big: new credits (shows the ECTS total), longer streak than ever, every 100 hours (exit checks don't, his call 24.12.2026) ----
+const num = (x) => String(Math.round(x * 10) / 10);
+function wins(D, had) { // had = the credits seen last time { total, rows: [name] }
+  const out = [], e = D.ects;
+  if (e && had && e.total > had.total) { const fresh = e.rows.filter((r) => !had.rows.includes(r[0])).map((r) => r[0].replace(/ [A-Z/+ ]+$/, '')).map((c) => CFG.graphNames?.[c] || c.replace(/\s*\(.*\)$/, ''));
+    out.push({ id: `ects:${num(e.total)}`, big: num(e.total), title: e.goal ? `of ${e.goal} ECTS` : 'ECTS', note: `+${num(e.total - had.total)}${fresh.length ? ' for ' + fresh.slice(0, 2).join(' + ') : ''}${e.goal > e.total ? `, ${num(e.goal - e.total)} to go` : ''}` }); }
   const st = (k) => D.days[k]?.streak || 'no'; let from = st(D.today) === 'earned' ? D.today : addDays(D.today, -1), k = from; if (st(from) !== 'no') {
     while (st(addDays(k, -1)) !== 'no') k = addDays(k, -1); const { cur } = streakInfo(D.days, D.today), before = streakInfo(D.days, addDays(k, -1)).best;
     if (before >= 3 && cur > before) out.push({ id: `streak:${k}`, big: String(cur), title: 'Longest streak ever', note: `${cur} days in a row, the old record was ${before}` }); }
@@ -284,11 +286,13 @@ function wins(D) {
 }
 const loaded = Date.now(); let tried = false;
 window.checkWins = function () {
-  if (!DATA?.fetched || DATA.fetched < loaded || !DATA.passed || live1) return; // only fresh data, and never when the results didn't load
-  const all = wins(DATA), seen = LS.get('wins', null); if (!seen) LS.set('wins', all.map((w) => w.id)); // first time: everything so far is old news
-  const q = new URLSearchParams(location.search).get('win'), demo = q && !tried && { exam: { big: '1', title: 'Exam passed', note: 'Just a preview' }, streak: { big: '14', title: 'Longest streak ever', note: 'Just a preview' }, hours: { big: '300h', title: '300 hours of study', note: 'Just a preview' } }[q];
-  const w = demo || (seen && all.find((x) => !seen.includes(x.id))); if (!w || document.hidden || !document.querySelector('#sheet').hidden || !document.querySelector('#settings').hidden) return;
-  if (open({ win: w })) { if (demo) tried = true; else LS.set('wins', [...seen, w.id]); }
+  if (!DATA?.fetched || DATA.fetched < loaded || live1) return; // only fresh data
+  const now = DATA.ects && { total: DATA.ects.total, rows: DATA.ects.rows.map((r) => r[0]) }, had = LS.get('winEcts', null);
+  if (now && (!had || now.total <= had.total) && JSON.stringify(now) !== JSON.stringify(had)) LS.set('winEcts', now); // first time, a correction or a renamed row: no party
+  const all = wins(DATA, had), seen = LS.get('wins', null); if (!seen) LS.set('wins', all.map((w) => w.id)); // first time: everything so far is old news
+  const q = new URLSearchParams(location.search).get('win'), demo = q && !tried && { ects: DATA.ects && { big: num(DATA.ects.total), title: DATA.ects.goal ? `of ${DATA.ects.goal} ECTS` : 'ECTS', note: 'Just a preview' }, streak: { big: '14', title: 'Longest streak ever', note: 'Just a preview' }, hours: { big: '300h', title: '300 hours of study', note: 'Just a preview' } }[q];
+  const w = demo || (seen && all.find((x) => /^ects:/.test(x.id) || !seen.includes(x.id))); if (!w || document.hidden || !document.querySelector('#sheet').hidden || !document.querySelector('#settings').hidden) return;
+  if (open({ win: w })) { if (demo) tried = true; else { LS.set('wins', [...seen, w.id]); if (/^ects:/.test(w.id)) LS.set('winEcts', now); } }
 };
 window.swarmWins = wins;
 })();
