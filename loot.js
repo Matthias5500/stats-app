@@ -1,4 +1,4 @@
-// Runs (study sessions), boss (exam) readiness, passive tree. The Freizeit currency (minutes, drops, sounds) was removed in v2.20.
+// Runs (study sessions), boss (exam) readiness. The passive-tree view was removed in v3.2 (locked/unlocked still lives in the graph). The Freizeit currency (minutes, drops, sounds) was removed in v2.20.
 // Data in the private repo (paths from stats.json → files): lootRuns, lootCfg (.brief/loot.json), concept nodes (graph.js model).
 // Desktop live mode: a local daemon (127.0.0.1:8792) pushes node changes (Server-Sent Events) → instant tree update.
 (() => {
@@ -67,7 +67,7 @@
       const runs = S.runs.filter((r) => r.end).slice(-8).reverse();
       h += '<h2>Runs</h2>' + (runs.length ? `<ul class="list dl">${runs.map((r) => `<li><span>${esc(r.date.slice(8, 10) + '.' + r.date.slice(5, 7) + '.')} ${esc(r.start)}–${esc(r.end)}</span><span>${esc(r.unlocks || 0)} concept${Number(r.unlocks) === 1 ? '' : 's'}${r.record ? ' 🏆' : ''}</span></li>`).join('')}</ul>` : '<p class="sub">No finished run yet. A run = one study session.</p>');
     }
-    return h && h + '<div class="loot-btns"><button data-loot="tree">🌳 Tree</button></div>';
+    return h;
   }
   function mountCard(sel, withRuns) {
     const host = document.querySelector(sel);
@@ -75,22 +75,11 @@
     const draw = () => {
       const h = cardHtml(withRuns);
       host.className = h ? 'card loot-card' : ''; host.innerHTML = h; // Today: no upcoming boss → no card
-      host.querySelector('[data-loot=tree]')?.addEventListener('click', () => { LS.set('studySub', 'tree'); window.goTab ? window.goTab('study') : document.querySelector('[data-tab=study]')?.click(); render(); });
     };
     if (S.cfg) draw();
     loadAll().then(draw).catch(() => {});
   }
   window.renderLootCard = (sel, withRuns) => { tryLive().then(() => mountCard(sel, withRuns)); };
-
-  // ---------- passive tree (tree.js renders; v2 readable layout) ----------
-  window.renderTree = async function (root) {
-    root.innerHTML = '<p class="sub">Loading the tree…</p>';
-    await tryLive();
-    await loadAll();
-    const when = (b) => { const ex = new Date(b.exam); return `${WD[ex.getDay()]} ${String(ex.getHours()).padStart(2, '0')}:${String(ex.getMinutes()).padStart(2, '0')}`; };
-    window.LootTree.render(root, { nodes: S.nodes || [], bosses: S.cfg?.bosses || [], course: LS.get('treeCourse', null), block: LS.get('treeBlock', null), when,
-      onState: (st) => { LS.set('treeCourse', st.course); LS.set('treeBlock', st.block); } });
-  };
 
   window.lootDebug = S;
 })();

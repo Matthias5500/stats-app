@@ -71,3 +71,6 @@ His "yes u can change it", 24.12.2026. `index.html` loads the shared files plus 
 
 ## Northern lights (v3.1)
 Idea from a TikTok he sent (24.12.2026). `next/season.js`: from 17:00 to 04:00 the ridge moves to the top of Today with an aurora when he studied: 1 h faint, 2 h more, 3 h full (same 3 h as the snow on a study peak). Below 1 h nothing shows and nothing nags. Not on 31 Dec / 1 Jan (fireworks). It moves for about 35 s after opening, then stands still (measured: ~0.15 of a processor core while moving, without a graphics chip; nothing after). `?aurora=1|2|3` previews it.
+
+## Passive tree view removed (v3.2)
+His "I literally never use the weird tree" (24.12.2026). `tree.js` + `tree.css` are in git history (last in v3.1). Locked and unlockable concepts still show in the graph.

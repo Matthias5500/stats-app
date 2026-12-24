@@ -244,15 +244,14 @@ function openCalendar(month) {
 
 // ---------- Study: overview (streak, coming up, connected share) or the graph ----------
 window.renderStudy = function () {
-  const sub = LS.get('studySub', 'over');
+  const sub = LS.get('studySub', 'over') === 'graph' ? 'graph' : 'over'; // the passive-tree view left in v3.2 (never used)
   const seg = $('#study-sub');
-  seg.className = 'seg seg-3';
-  seg.innerHTML = [['over', 'Overview'], ['tree', 'Tree'], ['graph', 'Graph']].map(([k, l]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${l}</button>`).join('');
+  seg.className = 'seg seg-2';
+  seg.innerHTML = [['over', 'Overview'], ['graph', 'Graph']].map(([k, l]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${l}</button>`).join('');
   seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { LS.set('studySub', b.dataset.s); document.body.classList.toggle('graph-on', b.dataset.s === 'graph'); render(); }));
-  $('#study-over').hidden = sub !== 'over'; $('#graph').hidden = sub !== 'graph'; $('#ptree').hidden = sub !== 'tree';
+  $('#study-over').hidden = sub !== 'over'; $('#graph').hidden = sub !== 'graph';
   document.body.classList.toggle('graph-on', sub === 'graph');
   if (sub === 'graph') { window.renderGraph?.(); return; }
-  if (sub === 'tree') { window.renderTree?.($('#ptree')); return; }
   const root = $('#study-over'), ctx = ctxFor(); root.textContent = '';
   { const ex = window.examCard?.(DATA, CFG.examCard); if (ex) root.appendChild(ex); }
   { const lc = document.createElement('article'); lc.id = 'loot-study'; root.appendChild(lc); window.renderLootCard?.('#loot-study', true); }
