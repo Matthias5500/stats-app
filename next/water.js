@@ -106,7 +106,9 @@
 
     // ---------- time travel: status of a dot on a day in the past ----------
     const TT = { on: false, days: null, i: 0, play: false, map: null, seen: new Set(), acc: 0 };
-    const stOf = (d) => { if (!TT.on) return ST[d.status] || 0; const n = conceptOf(d), h = TT.map.get(n.id); if (!h) return -1; const day = TT.days[TT.i]; let s = null; for (const [k, v] of h) { if (k > day) break; s = v; } return s == null || s === 'gone' ? -1 : TT.i === TT.days.length - 1 ? ST[d.status] || 0 : ST[s] || 0; };
+    const stOf = (d) => (TT.on ? conceptOf(d).tv : ST[d.status] || 0);
+    const past = (n) => { const h = TT.map.get(n.id); if (!h) return -1; const day = TT.days[TT.i]; let s = null; for (const [k, v] of h) { if (k > day) break; s = v; } return s == null || s === 'gone' ? -1 : TT.i === TT.days.length - 1 ? ST[n.status] || 0 : ST[s] || 0; };
+    const lookBack = () => { for (const n of HUB) n.tv = past(n); };
     async function loadHistory() {
       if (TT.days) return true;
       const text = await gh(CFG.files?.graphHistory || 'log/graph-history.csv').catch(() => null), rows = text ? csv(text) : []; if (!rows.length) return false;
@@ -114,7 +116,7 @@
       const today = DATA.today; for (const n of HUB) if (!TT.map.has(n.id)) TT.map.set(n.id, [[today, n.status]]); // newer than the last update
       TT.days = []; for (let k = addDays(rows[0].date, -1); k <= today; k = addDays(k, 1)) TT.days.push(k); return TT.days.length > 1;
     }
-    function goDay(i) { i = clamp(Math.round(i), 0, TT.days.length - 1); const back = i < TT.i; TT.i = i; let born2 = 0; for (const n of HUB) { const s = stOf(n), was = n.ttS; n.ttS = s; if (!back && s >= 0 && s !== was && was !== undefined) { n.pop = 0.45; for (const q of n.stmts) q.pop = 0.3; if (s > 0 && born2++ < 4 && n.px > 0 && n.px < W && n.py > 0 && n.py < H) ring(n.px, n.py, P.st[s], 0.35); } } ttUi(); wake(); }
+    function goDay(i) { i = clamp(Math.round(i), 0, TT.days.length - 1); const back = i < TT.i; TT.i = i; lookBack(); let born2 = 0; for (const n of HUB) { const s = stOf(n), was = n.ttS; n.ttS = s; if (!back && s >= 0 && s !== was && was !== undefined) { n.pop = 0.45; for (const q of n.stmts) q.pop = 0.3; if (s > 0 && born2++ < 4 && n.px > 0 && n.px < W && n.py > 0 && n.py < H) ring(n.px, n.py, P.st[s], 0.35); } } ttUi(); wake(); }
 
     // ---------- due for review (tracker.md "Next review" ≤ today; same course + same topic number or name) ----------
     let DUE = new Set();
@@ -274,15 +276,18 @@
     // ---------- the loop: runs while the graph is on screen; slower after 25 s without a touch, stops after 3 min (battery) ----------
     const shown = () => !dead && document.visibilityState === 'visible' && stage.isConnected && !root.hidden && root.getClientRects().length > 0 && document.querySelector('#sheet').hidden && document.querySelector('#settings').hidden;
     let skip = 0;
-    function frame(now) {
-      raf = 0; if (!V.cam || !V.w || !V.L || !shown()) { last = 0; if (!dead && stage.isConnected) setTimeout(wake, 600); return; }
+    let inFrame = false; // wake() from inside a frame (a wave, a new day) must not start a second loop: 33 of them = a slideshow (24.12)
+    const again = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    function frame(now) { raf = 0; inFrame = true; try { frame2(now); } finally { inFrame = false; } }
+    function frame2(now) {
+      if (!V.cam || !V.w || !V.L || !shown()) { last = 0; if (!dead && stage.isConnected) setTimeout(wake, 600); return; }
       if (V.w !== W || V.h !== H) { const first = !M; W = V.w; H = V.h; if (first && was && was.W === W && was.H === H) take(was); else grids(); pos(); centres(); current(); if (first && !was) { const f = fly, q = seq, pl = TT.play; fly = seq = null; TT.play = false; for (let i = 0; i < (moving() ? 70 : 0); i++) step(0.03); fly = f; seq = q; TT.play = pl; } }
-      const idle = now - active, rest = idle > 180e3 && !TT.play && !seq; if (idle > 25e3 && !TT.play && !seq && (skip = !skip)) { raf = requestAnimationFrame(frame); return; }
+      const idle = now - active, rest = idle > 180e3 && !TT.play && !seq; if (idle > 25e3 && !TT.play && !seq && (skip = !skip)) { again(); return; }
       const raw = last ? now - last : 16, dt = clamp(raw / 1000, 0.004, 0.033); last = now; step(dt); draw(); if (raw < 200 && idle < 25e3) ms += (raw - ms) * 0.05; if (ms > 27) lod = Math.max(0.35, lod - 0.01); else if (ms < 19) lod = Math.min(1, lod + 0.004); dirty--;
       const go = (moving() && (+S.flow || S.algae) && !rest) || dirty > 0 || fly || rings.length || V.fx.length || V.oldTrail || seq || TT.play || dragging || touch > 0.02 || now - tUp < 700 || N.some((n) => n.pop > 0) || lbl.size && [...lbl.values()].some((l) => Math.abs(l.to - l.a) > 0.03) || V.L.sim?.alpha() > V.L.sim?.alphaMin();
-      if (go) raf = requestAnimationFrame(frame); else last = 0;
+      if (go) again(); else last = 0;
     }
-    function wake() { if (dead) return; dirty = 3; if (!raf) raf = requestAnimationFrame(frame); }
+    function wake() { if (dead) return; dirty = 3; if (!inFrame) again(); }
     const poke = () => { active = performance.now(); wake(); };
 
     // ---------- camera flights, search list ----------
@@ -315,7 +320,7 @@
     const tt = document.createElement('div'); tt.className = 'w-tt'; tt.hidden = true; tt.innerHTML = '<div><b></b><span></span><button class="x" aria-label="Back to today">✕</button></div><div><button class="w-play" aria-label="Play"></button><input type="range" min="0" step="1" aria-label="Day"></div>'; stage.append(tt);
     const ico = (n) => window.nextIco?.(n) || '';
     function ttUi() { if (!TT.days) return; tt.querySelector('b').textContent = short(TT.days[TT.i]); let n = 0, sol = 0; for (const c of HUB) { const s = stOf(c); if (s > 0) n++; if (s >= 2) sol++; } tt.querySelector('span').textContent = `${n} concepts, ${sol} learned`; const r = tt.querySelector('input'); r.max = TT.days.length - 1; r.value = TT.i; tt.querySelector('.w-play').innerHTML = TT.play ? ico('pause') : ico('play'); }
-    async function travel() { card(null); closePanel(); if (TT.on) return leave(); if (!(await loadHistory())) { toast('No history yet, it comes with the next daily update'); return; } V.sel = null; for (const n of HUB) n.ttS = undefined; TT.on = true; TT.i = 0; for (const n of HUB) n.ttS = stOf(n); TT.play = !calm.matches; if (calm.matches) TT.i = TT.days.length - 1; tt.hidden = false; chips.hidden = true; flyAll(); ttUi(); }
+    async function travel() { card(null); closePanel(); if (TT.on) return leave(); if (!(await loadHistory())) { toast('No history yet, it comes with the next daily update'); return; } V.sel = null; for (const n of HUB) n.ttS = undefined; TT.i = 0; lookBack(); TT.on = true; for (const n of HUB) n.ttS = stOf(n); TT.play = !calm.matches; if (calm.matches) { TT.i = TT.days.length - 1; lookBack(); } tt.hidden = false; chips.hidden = true; flyAll(); ttUi(); }
     function leave() { TT.on = TT.play = false; tt.hidden = true; chips.hidden = false; flyAll(); }
     tt.querySelector('.x').addEventListener('click', leave); tt.querySelector('.w-play').addEventListener('click', () => { if (!TT.play && TT.i >= TT.days.length - 1) goDay(0); TT.play = !TT.play; ttUi(); poke(); }); tt.querySelector('input').addEventListener('input', (e) => { TT.play = false; goDay(+e.target.value); poke(); });
 
@@ -378,7 +383,7 @@
     const vis2 = () => { if (document.visibilityState === 'visible') poke(); }; document.addEventListener('visibilitychange', vis2);
     { const un = V.updateNow; V.updateNow = () => { un(); if (!TT.on) drawChips(); }; }
     api2.leave = () => { dead = true; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis2); return { W, H, card: cd.hidden ? null : V.sel, panel: pn.hidden ? null : tab, scroll: pnTop, tt: TT.on && { i: TT.i, play: TT.play, map: TT.map, days: TT.days }, water: M && { nx, ny, M, U, Vv, U2, V2, pr, dv, BU, BV, DN, DR, DG, DB, ax, ay, AR, AG, AB, A2, acv, actx, aimg, L, K, T } }; };
-    if (was) { if (!was.water) was.W = -1; if (was.card && G.cById.has(was.card)) card(G.cById.get(was.card)); if (was.panel) { tab = was.panel; pn.hidden = false; panel(was.scroll); } if (was.tt) { Object.assign(TT, was.tt, { on: true }); for (const n of HUB) { if (!TT.map.has(n.id)) TT.map.set(n.id, [[DATA.today, n.status]]); n.ttS = stOf(n); } tt.hidden = false; chips.hidden = true; ttUi(); } }
+    if (was) { if (!was.water) was.W = -1; if (was.card && G.cById.has(was.card)) card(G.cById.get(was.card)); if (was.panel) { tab = was.panel; pn.hidden = false; panel(was.scroll); } if (was.tt) { Object.assign(TT, was.tt, { on: true }); for (const n of HUB) { if (!TT.map.has(n.id)) TT.map.set(n.id, [[DATA.today, n.status]]); n.ttS = n.tv = past(n); } tt.hidden = false; chips.hidden = true; ttUi(); } }
     live = api2; return api2;
   };
 })();

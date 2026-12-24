@@ -84,3 +84,6 @@ Prototypes he tried and loved on 24.12.2026 ("suspended in water", "insanely smo
 - **Battery:** half speed after 25 s without a touch, stops after 3 min, never runs when hidden or under a sheet; fewer light lines when a phone is slow; reduced motion = still picture.
 - `next/map.js`: exams as a hiking map on one screen ("too much friction" to scroll), "Show as list" switches. `next/season.js`: fractal mountains with sunny and shady sides.
 - Review found 12 bugs, all fixed: among others a loop that never stopped after an off-screen change, fullscreen, water reset on every resize.
+
+## One loop only (v3.3.1)
+His report: smooth, then a slideshow after time travel, fine again after opening a dot. Cause: a wave started inside a frame called `wake()`, which added another endless animation loop (33 after one replay). `tools/loop-check.cjs` (part of `ui-check.sh`) guards it.

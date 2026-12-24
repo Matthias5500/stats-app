@@ -1,0 +1,10 @@
+// The graph must run in exactly ONE animation loop, also after time travel and the today replay (24.12.2026: 33 loops made it a slideshow).
+// Usage: APP=http://localhost:8892 API=http://localhost:8893 node tools/loop-check.cjs
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 384, height: 800 }, isMobile: true, hasTouch: true, serviceWorkers: 'block', timezoneId: 'Europe/Vienna' }), p = await c.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message)); await p.addInitScript(() => localStorage.setItem('stats.conn', JSON.stringify({ token: 't', repo: 'a/b' })));
+  // count callbacks per screen refresh: 1 = one loop
+  await p.addInitScript(() => { const o = window.requestAnimationFrame.bind(window); let q = 0; window.LOOPS = 0; window.requestAnimationFrame = (f) => o((t) => { if (f.name === 'frame') q++; f(t); }); const tick = () => { window.LOOPS = Math.max(q, 0); q = 0; o(tick); }; o(tick); });
+  await p.goto(process.env.APP + '/?api=' + process.env.API); await p.waitForFunction(() => /Updated/.test(document.querySelector('#status').textContent)); await p.evaluate(() => { document.querySelector('.nav [data-tab=study]').click(); [...document.querySelectorAll('#study-sub button')].find((x) => x.innerText === 'Graph').click(); }); await p.waitForFunction(() => window.graphView?.skin && graphView.cam); await p.waitForTimeout(1500);
+  const loops = async () => { let m = 0; for (let i = 0; i < 5; i++) { m = Math.max(m, await p.evaluate(() => LOOPS)); await p.waitForTimeout(60); } return m; };
+  await p.click('[aria-label="Time travel"]'); for (let i = 1; i < 3; i++) await p.waitForTimeout(4000);
+  await p.evaluate(() => { document.querySelector('.w-tt .x').click(); graphView.skin.test.playToday(graphView.g.concepts.slice(0, 5)); }); await p.waitForTimeout(3000); const l = await loops(); console.log(l <= 1 ? '✅ graph: one animation loop' : `❌ graph: ${l} animation loops at once`); process.exitCode = l <= 1 ? 0 : 1; await b.close(); })();
