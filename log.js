@@ -150,6 +150,7 @@ window.addEventListener('popstate', () => {
   const layer = HIST.stack.pop();
   if (layer === 'sheet') { sheet().hidden = true; sheet().innerHTML = ''; }
   else if (layer === 'settings') { $('#settings').hidden = true; render(); }
+  else if (layer === 'swarm') window.closeSwarm?.(true);
   else if (layer === 'day') { window.viewDay = null; render(); }
   else if (layer === 'tab') showTab('today', true);
 });

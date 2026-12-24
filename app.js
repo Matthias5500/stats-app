@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v3.3.2'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v3.4'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -94,7 +94,9 @@ function mdTable(text, after) {
 
 const strip = (s) => s.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
 
+let studyGaps = []; // [from, to, course] of every counted stretch, for the lights (packLights)
 function studyTime(timeFiles, tagsText) {
+  studyGaps = [];
   const tags = {};
   const course = {};
   for (const r of csv(tagsText)) { tags[r.session] = r.tag || 'study'; course[r.session] = r.course || ''; }
@@ -118,12 +120,28 @@ function studyTime(timeFiles, tagsText) {
       if (gap < 20 * 60e3) {
         const chat = tag === (CFG.chatTag || 'chat') || (CFG.chatTags || []).includes(tag);
         d[chat ? 'chat' : 'study'] += gap / 60e3;
-        if (!chat) (d.courses ||= {})[crs] = (d.courses[crs] || 0) + gap / 60e3;
+        if (!chat) { (d.courses ||= {})[crs] = (d.courses[crs] || 0) + gap / 60e3; studyGaps.push([evs[i - 1][0], t, crs]); }
       }
     });
   }
   return out;
 }
+
+// study minutes one by one for next/swarm.js: { courses, runs: [[first minute (wall clock, since 1970), how many in a row, course index]] }; per course as many as its rounded minutes
+function packLights(gaps) {
+  const f = new Intl.DateTimeFormat('en-GB', { timeZone: CFG.timezone || 'UTC', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }), off = new Map();
+  const wall = (t) => { const h = Math.floor(t / 36e5); if (!off.has(h)) { const p = Object.fromEntries(f.formatToParts(h * 36e5).map((x) => [x.type, +x.value])); off.set(h, Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - h * 36e5); } return Math.floor((t + off.get(h)) / 6e4); };
+  const acc = {}, out = [], n = {};
+  for (const [a, b, c0] of [...gaps].sort((x, y) => x[0] - y[0])) { const c = c0 === 'other' ? '' : c0, s = acc[c] ?? 0.5, e = s + (b - a) / 6e4; for (let k = Math.floor(s) + 1; k <= e; k++) { out.push([wall(a + (k - s) * 6e4), c]); n[c] = (n[c] || 0) + 1; } acc[c] = e; }
+  const courses = Object.keys(n).sort((a, b) => !a - !b || n[b] - n[a]), runs = [];
+  for (const [m, c0] of out.sort((a, b) => a[0] - b[0])) { const c = courses.indexOf(c0), l = runs[runs.length - 1]; if (l && l[2] === c && l[0] + l[1] === m) l[1]++; else runs.push([m, 1, c]); }
+  return { courses, runs };
+}
+// passed exams from the deadline tables: item starts with "Exam" and the row says "result: … 1–4"
+const passedExams = (...texts) => texts.flatMap((t) => mdTable(t)).map((c) => ({ c, d: (c[0] || '').match(/\d{4}-\d{2}-\d{2}/), g: strip(c.slice(1).join(' ')).match(/result:[^\d;·]*?\b([1-5])\b(?![.,/%]\d|\s*[%/P])/i) }))
+  .filter(({ c, d, g }) => d && g && g[1] !== '5' && c.length >= 5 && /^exam\b/i.test(strip(c[1]))).map(({ c, d, g }) => ({ date: d[0], course: strip(c[2]), grade: +g[1] }));
+
+function extras(gaps, open, done) { try { return { lights: packLights(gaps), passed: done ? passedExams(open, done) : null }; } catch (e) { console.warn('lights', e); return { lights: null, passed: null }; } } // nice to have: never stops the app from loading
 
 const LOG_V = 5; // bump when dayLog() returns new fields → every cached day log gets parsed again once
 function dayLog(text, day = '') {
@@ -232,7 +250,7 @@ async function load(range) {
     try { update = u ? JSON.parse(u) : null; } catch { update = null; }
     try { updateDates = JSON.parse(arch || '[]').map((f) => f.name).filter((n) => /^\d{4}-\d{2}-\d{2}\.json$/.test(n)).map((n) => n.slice(0, 10)).sort(); } catch { /* none yet */ }
   }
-  const [kitchenText, questionsText, schedText, homeText, piecesText, gymNotesText, agentLogText, dontAskText, loopStatsText] = await Promise.all(['kitchen', 'questions', 'today', 'home', 'pieces', 'gymNotes', 'agentLog', 'dontAsk', 'loopStats'].map((k) => gh(F2(k)).catch(() => null)));
+  const [kitchenText, questionsText, schedText, homeText, piecesText, gymNotesText, agentLogText, dontAskText, loopStatsText, doneText] = await Promise.all(['kitchen', 'questions', 'today', 'home', 'pieces', 'gymNotes', 'agentLog', 'dontAsk', 'loopStats', 'deadlinesDone'].map((k) => gh(F2(k)).catch(() => null)));
   let sched = null; try { sched = schedText ? JSON.parse(schedText) : null; } catch { sched = null; }
   const parsedLogs = await Promise.all(logFiles.map(async (f) => {
     const c = LS.get('log2:' + f.name, null);
@@ -283,7 +301,7 @@ async function load(range) {
   for (const r of spendLog) if (r.date > lastImport && Number(r.eur) && !twice(r)) spends.push({ date: r.date, what: r.what, cat: r.category, eur: Number(r.eur) });
 
   return { today, update, updateDates, days, weights, deadlines, spends, gym, runs, piano, habits, spendLog, foodRows, notes: csv(notesText), weightRows, allDeadlines, reviews: reviewRows(deadlineText), trackerMd: (deadlineText || '').split('\n').filter((l) => /^(## |\|)/.test(l)).map((l) => (l[0] === '|' ? l.split('|').slice(0, 3).join('|') : l)).join('\n'), // only what plan.js needs
-     kitchen: kitchenText || '', homeMd: homeText || '', questions: csv(questionsText), pieces: csv(piecesText), gymNotes: csv(gymNotesText), agentLog: csv(agentLogText), dontAsk: csv(dontAskText), loopStats: (() => { try { return loopStatsText ? JSON.parse(loopStatsText) : null; } catch { return null; } })(), sched, cfg: CFG, fetched: Date.now() };
+     kitchen: kitchenText || '', homeMd: homeText || '', questions: csv(questionsText), pieces: csv(piecesText), gymNotes: csv(gymNotesText), agentLog: csv(agentLogText), dontAsk: csv(dontAskText), loopStats: (() => { try { return loopStatsText ? JSON.parse(loopStatsText) : null; } catch { return null; } })(), sched, ...extras(studyGaps, deadlineText, doneText), cfg: CFG, fetched: Date.now() };
 }
 
 // ---------- tiny charts ----------

@@ -227,6 +227,7 @@
       const ids = all.filter((id) => (SECTION[id] || 'habits') === k); if (!ids.length) continue;
       const box = el$(`<section class="blk" id="b-${k}" style="--accent:${AREA[k]}"><h2 class="blk-h">${l}</h2></section>`); root.appendChild(box);
       let grid = null;
+      if (k === 'study') { const s = window.swarmTile?.(); if (s) box.appendChild(s); }
       for (const id of ids) {
         const def = CARDS.find((c) => c.id === id), r = run(def, ctx);
         if (mode === 'full' || (mode === 'tiles' && big.has(id))) { grid = null; const c = fullCard(def, r, ctx); c.style.setProperty('--accent', AREA_OF(id)); box.appendChild(c); continue; }
@@ -246,8 +247,8 @@
     document.body.dataset.page = tab || 'today'; // not data-tab: the shared code finds the nav buttons by [data-tab]
     if (!DATA) return;
     if (window.holdDraw?.()) return;
-    if (tab === 'stats') { window.renderSavebar?.(); renderStats(); return; }
-    render0();
+    if (tab === 'stats') { window.renderSavebar?.(); renderStats(); window.checkWins?.(); return; }
+    render0(); window.checkWins?.();
   };
 
   // ---------- Study: the trail to the exams ----------

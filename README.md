@@ -90,3 +90,7 @@ His report: smooth, then a slideshow after time travel, fine again after opening
 
 ## Streak marks (v3.3.2)
 Since `streakMarkFrom` in stats.json a day log without a `Streak:` line no longer counts as earned (his own rule); older days keep the old reading.
+
+## Study time as lights (v3.4)
+Prototype he loved ("I love that clock", 24.12.2026). `next/swarm.js`: one light = one tracked study minute (`DATA.lights`, `packLights()` in app.js, same rules as `studyTime()`). Tile on Stats → Study shows the clock (time of day), tap = full screen: Clock, All, Course, Month, Week, ▷ = watch it grow. Drawn by WebGL, plain canvas as fallback (`?flat`), sleeps 20 s after the last touch, freed on close.
+**Big moment** (rare on purpose): full screen, only for an exam passed (`files.deadlinesDone` + deadline table: item starts with "Exam", "result: 1–4"), a streak longer than ever (once per streak) and every 100 hours. An exit check is not one (his call). Everything that was already true on the first start is old news; what was shown is kept on the device (`wins`). Preview: `?win=exam|streak|hours`.
