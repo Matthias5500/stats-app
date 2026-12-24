@@ -316,3 +316,6 @@ body.graph-on #graph.water { grid-template-rows: auto minmax(0, 1fr) !important;
 #swarm.only .sw-in { visibility: hidden; } #swarm:not(.only) .sw-won { display: none; }
 @media (max-height: 560px) { .sw-in { gap: 4px; padding-top: 6px; padding-bottom: 6px; } .sw-in header { min-height: 0; } [data-theme=next] .sw-n { font-size: 40px; } .sw-sub { min-height: 0; } }
 @media (prefers-reduced-motion: reduce) { #swarm, #swarm * { transition-duration: .01s !important; transition-delay: 0s !important; } }
+
+/* nearly done: one line on Today, says what's left */
+[data-theme=next] .near { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px 12px; border-radius: 14px; background: linear-gradient(var(--a), var(--a)) 0 100% / calc(var(--f) * 100%) 5px no-repeat, var(--card); color: var(--fg); font: 600 16px/1.2 Barlow, sans-serif; text-align: left; overflow: hidden; } .near .ic { color: var(--a); font-size: 20px; }

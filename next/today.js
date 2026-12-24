@@ -103,6 +103,23 @@
     if (gaps.length && LS.get('skipDay', '') !== y && (h >= 4 && h < 20)) s += `<div class="mo-y"><button data-mo="yest">Yesterday is missing ${gaps.join(', ')}<b>Fill in</b></button><button class="x" data-mo="skip" aria-label="Skip yesterday">✕</button></div>`;
     return s;
   }
+  // ---------- nearly done: at most one line, only when a real goal is close, and it says what's left, not what's done (goal gradient, Nunes + Drèze 2006) ----------
+  // no invented head start and nothing when he's far away: a line that's always there would just be nagging
+  function near(D, t, today, h) {
+    const wd = (new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7, wk = span(addDays(today, -wd), today), g = CFG.updateGoals || {}, s = (n) => (n === 1 ? '' : 's');
+    const miss = [!t.brushAm && 'am', !t.brushPm && 'pm', !t.floss && 'floss'].filter(Boolean);
+    if ((h >= 20 || h < 4) && miss.length === 1 && miss[0] !== 'am') return { ic: 'mouth', a: 'habits', f: 2 / 3, text: miss[0] === 'floss' ? 'Only floss to go today' : 'Only brushing to go today', open: 'mouth' };
+    const m = Math.round(D.days[today]?.study || 0), goal = [60, 120, 180].find((x) => m < x);
+    if (goal && m >= goal / 2 && goal - m <= 30) return { ic: 'study', a: 'study', f: m / goal, text: `Only ${goal - m} min to ${goal / 60} h of study`, open: 'study' };
+    const W = [['gym', 'gym', wk.filter((d) => D.days[d]?.gym).length, 'gym session', 'training', !!t.gym], ['run', 'run', wk.filter((d) => D.days[d]?.run).length, 'run', 'training', !!t.run], ['weight', 'weigh', new Set((D.weights || []).filter((r) => wk.includes(r.date)).map((r) => r.date)).size, 'weigh-in', 'weight', (D.weights || []).some((r) => r.date === today)]]
+      .map(([ic, key, have, name, open, done]) => ({ ic, a: 'body', have, goal: g[key] || 0, name, open, days: 7 - wd - (done ? 1 : 0) })).filter((x) => x.goal > 1 && x.have >= x.goal / 2 && x.goal - x.have === 1 && x.days >= 1);
+    if (W.length) { const x = W.sort((p, q) => q.have / q.goal - p.have / p.goal)[0]; return { ic: x.ic, a: x.a, f: x.have / x.goal, text: `1 ${x.name} to go this week`, open: x.open }; }
+    const st = streakInfo(D.days, today), left = st.best + 1 - st.cur; if (st.cur >= 3 && left >= 1 && left <= 3) return { ic: 'flame', a: 'study', f: st.cur / (st.best + 1), text: `${left} day${s(left)} to your longest streak`, open: 'streak' };
+    const n = (D.lights?.runs || []).reduce((q, r) => q + r[1], 0) / 60, next = (Math.floor(n / 100) + 1) * 100; if (n >= 50 && next - n <= 10) return { ic: 'study', a: 'study', f: n / next, text: `${Math.ceil(next - n)} h to ${next} hours of study`, open: 'study' };
+    return null;
+  }
+  window.nearGoal = near;
+  const nearHtml = () => { const k = nowKey(), x = near(DATA, { ...(DATA.days[k] || {}), ...dayNow(k) }, k, hourNow()); return x ? `<button class="near" data-near="${x.open}" style="--a:var(--c-${x.a});--f:${x.f.toFixed(2)}">${ico(x.ic)}<span>${x.text}</span></button>` : ''; };
   // the four buttons used most in the last 30 days, the rest behind ＋
   function top4() {
     const since = addDays(nowKey(), -30), n = {}, hit = (id, l) => { n[id] = (l || []).filter((r) => r.date >= since).length; };
@@ -119,12 +136,13 @@
     const t = todayView(), waiting = pendingNotes(), had = document.activeElement?.id === 'any';
     el.innerHTML = `${moment()}
       <form class="any" id="any-f"><input id="any" type="text" enterkeyhint="send" autocomplete="off" aria-label="Type anything" placeholder="Type anything: lunch, 12 € Spar, idea"><button aria-label="Send">${ico('send')}</button></form>
-      <div class="quick q4">${top4().map((id) => btnHtml(BUTTONS.find((b) => b.id === id), t)).join('')}<button id="q-more" class="plus" aria-label="More">＋</button></div>
+      <div class="quick q4">${top4().map((id) => btnHtml(BUTTONS.find((b) => b.id === id), t)).join('')}<button id="q-more" class="plus" aria-label="More">＋</button></div>${nearHtml()}
       <button class="linkish nb" id="to-notes">${waiting ? `${waiting} note${waiting === 1 ? '' : 's'} waiting for boss` : 'Notes board'}</button>`;
     wireButtons(el); $('#q-more').addEventListener('click', openMore);
     const a = $('#any'); a.value = draft; a.addEventListener('input', () => { draft = sessionStorage.draft = a.value; }); if (had) a.focus({ preventScroll: true });
     $('#any-f').addEventListener('submit', (e) => { e.preventDefault(); const v = a.value.trim(); if (!v) return; draft = sessionStorage.draft = ''; a.value = ''; note(v); });
     $('#to-notes').addEventListener('click', () => document.querySelector('.nav [data-tab=notes]').click());
+    el.querySelector('[data-near]')?.addEventListener('click', (e) => window.openDetail(e.currentTarget.dataset.near));
     const DO = { up: () => habit('awake', clock(Date.now()), `awake ${clock(Date.now())}`), earlier: openUp, close: () => openDay(nowKey()), yest: () => openDay(addDays(nowKey(), -1)), skip: () => { LS.set('skipDay', addDays(nowKey(), -1)); render(); } };
     $$('[data-mo]', el).forEach((b) => b.addEventListener('click', () => DO[b.dataset.mo]()));
   };
