@@ -65,3 +65,6 @@ Built from what the app was used for in two months (answers, up, teeth, mood, go
 ## Saving can't double or lose entries (v2.28)
 From an independent review, `log.js`, both looks: before anything is sent again the app checks whether GitHub already took the last commit (`inflight` + compare) · one open copy saves at a time (`navigator.locks`) · saved entries stay visible until fresh data is loaded (`saved` mark, dropped in `refresh()`) · Undo also lists the day that's open.
 Preview: failed saves retry after 30 s … 5 min · a background redraw waits while there's typed text on the page · the big button follows the clock · up and asleep times can be corrected in the day sheet, nothing is prefilled · `tools/ui-check.sh` = axe + Lighthouse.
+
+## The new look is the app (v3.0)
+His "yes u can change it", 24.12.2026. `index.html` loads the shared files plus `next/` (look, Today, seasons). The old look stays at `/old/`, `/next/` forwards to the app. **To go back:** swap the contents of `index.html` and `old/index.html` (paths `../`) and bump the version.

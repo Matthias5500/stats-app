@@ -1,4 +1,4 @@
-// "Night Ridge" look (preview at /next/). Loaded last: keeps all data, logging and saving code of the live app (../*.js) and only
+// "Night Ridge" look (the app since v3.0; the old look is at /old/). Loaded last: keeps all data, logging and saving code of the live app (../*.js) and only
 // replaces how things are drawn. Main picture = the day wheel (24 h, noon on top): sleep, study and every log at its real time.
 // One colour per area: study = sun, sleep = ice, body = pink, habits = mint, money = lilac.
 (() => {

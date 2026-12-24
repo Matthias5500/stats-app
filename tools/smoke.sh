@@ -16,5 +16,5 @@ export no_proxy=localhost,127.0.0.1 NO_PROXY=localhost,127.0.0.1
 trap 'kill $S1 $S2 $S3 2>/dev/null' EXIT
 for i in $(seq 1 40); do curl -s "http://127.0.0.1:$PC/json/version" >/dev/null && curl -s "http://127.0.0.1:$PA/" >/dev/null && break; sleep 0.25; done
 node "$APPDIR/tools/smoke.mjs" "http://127.0.0.1:$PC" "http://localhost:$PA" "http://localhost:$PM" "$W/shots"; R=$?
-if [ -d "$APPDIR/next" ]; then mkdir -p "$W/shots/next"; echo "preview (/next/):"; node "$APPDIR/tools/smoke.mjs" "http://127.0.0.1:$PC" "http://localhost:$PA/next" "http://localhost:$PM" "$W/shots/next" || R=1; fi
+if [ -d "$APPDIR/old" ]; then mkdir -p "$W/shots/old"; echo "old look (/old/):"; node "$APPDIR/tools/smoke.mjs" "http://127.0.0.1:$PC" "http://localhost:$PA/old" "http://localhost:$PM" "$W/shots/old" || R=1; fi
 exit $R

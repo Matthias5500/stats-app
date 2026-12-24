@@ -26,7 +26,7 @@ const API = (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSe
 // desktop daemon (lootd); localhost tests may point at a test instance with ?live=http://127.0.0.1:<port>
 window.LOOTD_URL = (['localhost', '127.0.0.1'].includes(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+$/.test(new URLSearchParams(location.search).get('live') || '') && new URLSearchParams(location.search).get('live')) || 'http://127.0.0.1:8792';
 const H = 3600e3;
-const APP_V = 'v2.28'; // shown in the status line; bump together with SHELL in sw.js
+const APP_V = 'v3.0'; // shown in the status line; bump together with SHELL in sw.js
 let CFG = {}; // loaded from stats.json in the data repo
 const BUDGET = () => CFG.budget, PROTEIN_GOAL = () => CFG.proteinGoal, KCAL_GOAL = () => CFG.kcalGoal, FLOSS_START = () => CFG.flossStart || '0000', MOUTH_START = () => CFG.mouthStart || '0000';
 const F = (k) => CFG.files[k];
@@ -1254,7 +1254,7 @@ if ('serviceWorker' in navigator) {
   let reloadPending = false;
   const reloadNow = () => { if (!reloadPending) return; if (!$('#sheet').hidden || !$('#settings').hidden || !$('#setup').hidden) return; reloadPending = false; location.reload(); };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadController) return; reloadPending = true; reloadNow(); });
-  navigator.serviceWorker.register(/\/next\/(index\.html)?$/.test(location.pathname) ? '../sw.js' : 'sw.js', { updateViaCache: 'none' }).then((reg) => {
+  navigator.serviceWorker.register(/\/old\/(index\.html)?$/.test(location.pathname) ? '../sw.js' : 'sw.js', { updateViaCache: 'none' }).then((reg) => {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => {}); reloadNow(); } });
   }).catch(() => {});
   new MutationObserver(reloadNow).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['hidden'] });
